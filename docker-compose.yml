@@ -1,0 +1,19 @@
+# Runs Cadence next to your other projects on the same server. Caddy (in the Abrahamnavig-claude-tools
+# stack) gets the HTTPS certificate and forwards cadence.<your domain> to this container, over the
+# shared "edge" network. Create the network once with: docker network create edge
+services:
+  cadence:
+    build: .
+    container_name: cadence
+    restart: unless-stopped
+    env_file: .env
+    mem_limit: 256m
+    # Only reachable through Caddy, not from the internet directly.
+    expose:
+      - "3000"
+    networks:
+      - edge
+
+networks:
+  edge:
+    external: true
