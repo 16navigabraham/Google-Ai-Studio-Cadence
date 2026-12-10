@@ -60,6 +60,10 @@ function formatMs(ms: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
+// Phones and tablets cannot play sound through Spotify's browser player, so there the game only uses the Spotify app.
+const IS_TOUCH_DEVICE =
+  typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true;
+
 function getGrooveLabel(groove: number): string {
   if (groove >= 80) return 'LOCKED IN';
   if (groove >= 45) return 'STEADY';
@@ -139,6 +143,10 @@ export default function App() {
   const [activeTotalMs, setActiveTotalMs] = useState(72_000);
   const [playbackMode, setPlaybackMode] = useState<PlaybackMode>('spotify_sdk');
   const [playbackNotice, setPlaybackNotice] = useState<string | null>(null);
+  // Phones: shown when no Spotify app is awake, instead of starting a silent game.
+  const [needSpotifyApp, setNeedSpotifyApp] = useState(false);
+  const allowSilentRef = useRef(false);
+  const lastStartRef = useRef<{ track: TrackItem; diff: Difficulty; queue?: TrackItem[] } | null>(null);
   const [hud, setHud] = useState<HudSnapshot>({
     score: 0,
     combo: 0,
@@ -251,7 +259,7 @@ export default function App() {
         setLibraryError('Connected to Spotify, but your library could not be fetched.');
       }
 
-      if (user.product !== 'free') {
+      if (user.product !== 'free' && !IS_TOUCH_DEVICE) {
         void spotifySdk.init().then((id) => {
           setSdkReady(Boolean(id));
           void fetch('/api/spotify/devices', { credentials: 'include' })
@@ -609,7 +617,7 @@ export default function App() {
             };
             contextStarted = true;
             startedInBrowser = Boolean(playData.isBrowserDevice);
-          } else if (selectedDeviceId === 'auto' && (spotifySdk.isReady() || (await spotifySdk.init()))) {
+          } else if (selectedDeviceId === 'auto' && !IS_TOUCH_DEVICE && (spotifySdk.isReady() || (await spotifySdk.init()))) {
             contextStarted = await spotifySdk.playContext(contextUri);
             startedInBrowser = contextStarted;
           }
@@ -712,6 +720,8 @@ export default function App() {
 
   const startTrack = useCallback(
     async (trackToPlay: TrackItem, diff: Difficulty, explicitQueue?: TrackItem[]) => {
+      lastStartRef.current = { track: trackToPlay, diff, queue: explicitQueue };
+      setNeedSpotifyApp(false);
       finishingRef.current = false;
       audioEngine.unlock();
       stopAllPlayback();
@@ -818,7 +828,7 @@ export default function App() {
           }
         } else {
           await tryConnectPlay({ preferExternal: true });
-          if (!startedAudio && (spotifySdk.isReady() || (await spotifySdk.init()))) {
+          if (!startedAudio && !IS_TOUCH_DEVICE && (spotifySdk.isReady() || (await spotifySdk.init()))) {
             const started = await spotifySdk.playTrack(
               trackToPlay.uri,
               0,
@@ -842,6 +852,18 @@ export default function App() {
           startedAudio = true;
           playDurationMs = 29_500;
         }
+      }
+
+      if (
+        !startedAudio &&
+        IS_TOUCH_DEVICE &&
+        !allowSilentRef.current &&
+        playErrorCode !== 'PREMIUM_REQUIRED' &&
+        spotifyUser?.product !== 'free'
+      ) {
+        setPlaybackNotice(null);
+        setNeedSpotifyApp(true);
+        return;
       }
 
       if (!startedAudio) {
@@ -2800,6 +2822,59 @@ export default function App() {
                 className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#f4f2ed] text-[#0b0d12] hover:bg-white cursor-pointer"
               >
                 Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {needSpotifyApp && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 sm:items-center">
+          <div className="w-full max-w-sm rounded-xl border border-white/15 bg-[#131722] p-5">
+            <h2 className="font-display text-xl font-bold text-[#f4f2ed]">Open the Spotify app first</h2>
+            <p className="mt-2 text-sm text-[#f4f2ed]/75">
+              No Spotify app is awake on this phone, and the music cannot play inside this page. Open the Spotify
+              app, play any song for a second, then come back and tap Try again.
+            </p>
+            <div className="mt-4 flex flex-col gap-2">
+              <a
+                href="spotify://"
+                className="inline-flex items-center justify-center rounded-lg bg-[#1DB954] px-4 py-3 text-sm font-bold text-[#07110a]"
+              >
+                Open Spotify
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  const last = lastStartRef.current;
+                  if (last) void startTrack(last.track, last.diff, last.queue);
+                }}
+                className="rounded-lg border border-white/20 px-4 py-3 text-sm font-semibold text-[#f4f2ed] cursor-pointer"
+              >
+                Try again
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const last = lastStartRef.current;
+                  if (!last) return;
+                  allowSilentRef.current = true;
+                  try {
+                    await startTrack(last.track, last.diff, last.queue);
+                  } finally {
+                    allowSilentRef.current = false;
+                  }
+                }}
+                className="px-4 py-2 text-xs text-[#f4f2ed]/60 underline cursor-pointer"
+              >
+                Play without music
+              </button>
+              <button
+                type="button"
+                onClick={() => setNeedSpotifyApp(false)}
+                className="px-4 py-1 text-xs text-[#f4f2ed]/50 cursor-pointer"
+              >
+                Cancel
               </button>
             </div>
           </div>

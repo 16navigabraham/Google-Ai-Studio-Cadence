@@ -317,16 +317,24 @@ export function RhythmCanvas({
 
           let bestNote: BeatNote | null = null;
           let bestAbsDiff = Infinity;
+          // A touch in tap-tiles mode hits the tile it lands on, wherever that tile is on screen.
+          // Key presses (and the classic mode) still use the timing window around the strike line.
+          const touchTap = tapMode && press.y !== null;
           for (let i = 0; i < simNotes.length; i++) {
             const n = simNotes[i];
             if (n.lane !== lane || n.hit || n.missed) continue;
             const diff = Math.abs(n.timeMs - songTimeMs);
-            // in tap mode a touch must land on the tile (with a finger-sized margin); key presses use timing only
-            const touchOnTile =
-              !tapMode ||
-              press.y === null ||
-              Math.abs(press.y - (hitY - ((n.timeMs - songTimeMs) / 1000) * scrollSpeedNow)) <= tapTileH / 2 + 22;
-            if (diff <= W.GOOD && diff < bestAbsDiff && touchOnTile) {
+            if (touchTap) {
+              const tileCenterY = hitY - ((n.timeMs - songTimeMs) / 1000) * scrollSpeedNow;
+              if (Math.abs((press.y as number) - tileCenterY) <= tapTileH / 2 + 22) {
+                // the lowest (earliest) tile under the finger wins
+                bestAbsDiff = diff;
+                bestNote = n;
+                break;
+              }
+              continue;
+            }
+            if (diff <= W.GOOD && diff < bestAbsDiff) {
               bestAbsDiff = diff;
               bestNote = n;
             }
@@ -338,10 +346,14 @@ export function RhythmCanvas({
             if (bestNote.durationMs > 0) {
               bestNote.holding = true;
             }
+            // Touch taps are judged by how close the tile is to the strike line when it is tapped:
+            // overlapping the line = Perfect, within about a tile-height before it = Great, higher up = Good.
+            const perfectMs = touchTap ? Math.max(W.PERFECT, (tapTileH * 0.5 / scrollSpeedNow) * 1000) : W.PERFECT;
+            const greatMs = touchTap ? Math.max(W.GREAT, (tapTileH * 1.6 / scrollSpeedNow) * 1000) : W.GREAT;
             const judgment: Judgment =
-              bestAbsDiff <= W.PERFECT
+              bestAbsDiff <= perfectMs
                 ? 'PERFECT'
-                : bestAbsDiff <= W.GREAT
+                : bestAbsDiff <= greatMs
                   ? 'GREAT'
                   : 'GOOD';
             registerJudgment(

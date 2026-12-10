@@ -238,7 +238,11 @@ class SpotifySdkManager {
       }
     });
 
-    const id = await this.initPromise;
+    // If Spotify's script never loads (blocked network, offline), do not leave the caller waiting forever.
+    const id = await Promise.race([
+      this.initPromise,
+      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 9000)),
+    ]);
     if (!id) this.initPromise = null;
     return id;
   }

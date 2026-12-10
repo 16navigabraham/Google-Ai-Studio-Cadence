@@ -74,12 +74,16 @@ To update later: `git pull && docker compose up -d --build`. The container is li
 
 ## Using it on an iPhone
 
-It is a normal web page, so it opens in Safari, and tapping the lanes works with several fingers. But the music is the hard part:
+It is a normal web page, so it opens in Safari, and the tap-tiles mode is on by default on touch screens.
 
-- **In-browser playback may not work on iOS.** The game's main mode uses Spotify's Web Playback SDK, which Spotify does not support in mobile browsers. Check on a real device before relying on it.
-- **The workable route is `live_spotify_sync`:** play the song in the Spotify app on the same phone, and let the game follow it. This needs Spotify Premium and a little timing tolerance.
-- **It needs a public HTTPS address**, with that address added to the Spotify app's redirect URIs.
+- **The music plays in the Spotify app, not in the page.** Spotify's browser player does not work on iOS, so on phones and tablets the game never uses it. Open the Spotify app, play any song for a second, then start a track in Cadence. The game tells the Spotify app to play it, follows its position, and keeps the tiles in time.
+- **If the Spotify app is not awake,** the game stops and shows "Open the Spotify app first", with **Open Spotify**, **Try again** and **Play without music** buttons, instead of running silently.
+- **Spotify Premium is needed** for the game to start playback on your phone.
+- **It needs a public HTTPS address,** with that address added to the Spotify app's redirect URIs.
+- **Timing:** if the tiles feel early or late, use the **Offset** setting on the title screen.
 - **Add to Home Screen** works from Safari's share sheet, but there is no web app manifest or offline support yet, so it behaves like a bookmark, not a full app.
+
+On a computer, if no Spotify app is open, the game falls back to playing in the browser tab.
 
 ## Limits
 
