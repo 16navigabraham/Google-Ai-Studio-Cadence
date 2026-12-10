@@ -53,6 +53,33 @@ const VINYL_FALLBACK = '/src/assets/images/vinyl_emblem_1796907113721.jpg';
 type DeckTab = 'top' | 'recent' | 'saved' | 'playlists' | 'search';
 type PlaylistFlowMode = 'auto_countdown' | 'auto_instant' | 'pause_manual';
 
+// Settings are remembered on each device, so a refresh does not reset them.
+function readSaved<T>(key: string, fallback: T, isValid: (value: unknown) => value is T): T {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === null) return fallback;
+    const value: unknown = JSON.parse(raw);
+    return isValid(value) ? value : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeSaved(key: string, value: unknown): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // storage unavailable (private mode): the setting just will not be remembered
+  }
+}
+
+const SPEED_CHOICES = [0.75, 1, 1.25, 1.5, 2] as const;
+type SpeedChoice = (typeof SPEED_CHOICES)[number];
+const FLOW_CHOICES: PlaylistFlowMode[] = ['auto_countdown', 'auto_instant', 'pause_manual'];
+
+// The Spotify device the game last played on successfully: tried first when no device is listed.
+const LAST_DEVICE_KEY = 'cadence.lastDevice';
+
 function formatMs(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
   const m = Math.floor(totalSec / 60);
@@ -73,8 +100,12 @@ function getGrooveLabel(groove: number): string {
 
 export default function App() {
   const [gameState, setGameState] = useState<GameState>('TITLE');
-  const [difficulty, setDifficulty] = useState<Difficulty>('easy');
-  const [speedScale, setSpeedScale] = useState<0.75 | 1 | 1.25 | 1.5 | 2>(1);
+  const [difficulty, setDifficulty] = useState<Difficulty>(() =>
+    readSaved<Difficulty>('cadence.difficulty', 'easy', (v): v is Difficulty => v === 'easy' || v === 'normal' || v === 'hard'),
+  );
+  const [speedScale, setSpeedScale] = useState<SpeedChoice>(() =>
+    readSaved<SpeedChoice>('cadence.speed', 1, (v): v is SpeedChoice => (SPEED_CHOICES as readonly unknown[]).includes(v)),
+  );
   const [hitFxForSpotify, setHitFxForSpotify] = useState(false);
   // Tap-the-tile controls: on by default for touch screens, off for a keyboard PC. Remembered per device.
   const [tapTiles, setTapTiles] = useState<boolean>(() => {
@@ -96,7 +127,9 @@ export default function App() {
     }
   };
   const [muted, setMuted] = useState(false);
-  const [offsetMs, setOffsetMs] = useState(0);
+  const [offsetMs, setOffsetMs] = useState<number>(() =>
+    readSaved<number>('cadence.offset', 0, (v): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 150),
+  );
 
   // Spotify Auth & Library State
   const [authChecked, setAuthChecked] = useState(false);
@@ -127,7 +160,13 @@ export default function App() {
   const [deckTab, setDeckTab] = useState<DeckTab>('top');
   const [selectedTrack, setSelectedTrack] = useState<TrackItem | null>(null);
   const [playQueue, setPlayQueue] = useState<TrackItem[]>([]);
-  const [playlistFlowMode, setPlaylistFlowMode] = useState<PlaylistFlowMode>('auto_countdown');
+  const [playlistFlowMode, setPlaylistFlowMode] = useState<PlaylistFlowMode>(() =>
+    readSaved<PlaylistFlowMode>('cadence.flow', 'auto_countdown', (v): v is PlaylistFlowMode => FLOW_CHOICES.includes(v as PlaylistFlowMode)),
+  );
+  useEffect(() => writeSaved('cadence.difficulty', difficulty), [difficulty]);
+  useEffect(() => writeSaved('cadence.speed', speedScale), [speedScale]);
+  useEffect(() => writeSaved('cadence.offset', offsetMs), [offsetMs]);
+  useEffect(() => writeSaved('cadence.flow', playlistFlowMode), [playlistFlowMode]);
   const [autoNextCountdown, setAutoNextCountdown] = useState<number | null>(null);
   const [pendingSpotifyNextTrack, setPendingSpotifyNextTrack] = useState<TrackItem | null>(null);
   const [advancingNext, setAdvancingNext] = useState(false);
@@ -184,7 +223,7 @@ export default function App() {
   difficultyRef.current = difficulty;
   const activeTotalMsRef = useRef(activeTotalMs);
   activeTotalMsRef.current = activeTotalMs;
-  const playlistFlowModeRef = useRef<PlaylistFlowMode>('auto_countdown');
+  const playlistFlowModeRef = useRef<PlaylistFlowMode>(playlistFlowMode);
   playlistFlowModeRef.current = playlistFlowMode;
   const selectedTrackRef = useRef<TrackItem | null>(null);
   selectedTrackRef.current = selectedTrack;
@@ -776,6 +815,9 @@ export default function App() {
           if (playRes.ok) {
             mode = playData.isBrowserDevice ? 'spotify_sdk' : 'live_spotify_sync';
             startedAudio = true;
+            if (!playData.isBrowserDevice && playData.deviceId) {
+              writeSaved(LAST_DEVICE_KEY, { id: playData.deviceId, name: playData.deviceName || null });
+            }
             playDurationMs = trackToPlay.durationMs || 180_000;
             if (!playData.isBrowserDevice) {
               liveSyncRef.current = {
@@ -832,6 +874,18 @@ export default function App() {
           }
         } else {
           await tryConnectPlay({ preferExternal: true });
+          if (!startedAudio) {
+            // A paused app can drop out of Spotify's device list. Try the device that played last time directly:
+            // if it is only napping, this wakes it.
+            const last = readSaved<{ id: string } | null>(
+              LAST_DEVICE_KEY,
+              null,
+              (v): v is { id: string } => typeof v === 'object' && v !== null && typeof (v as { id?: unknown }).id === 'string',
+            );
+            if (last && last.id !== browserDeviceId) {
+              await tryConnectPlay({ deviceId: last.id, preferExternal: false });
+            }
+          }
           if (!startedAudio && !IS_TOUCH_DEVICE && (spotifySdk.isReady() || (await spotifySdk.init()))) {
             const started = await spotifySdk.playTrack(
               trackToPlay.uri,
