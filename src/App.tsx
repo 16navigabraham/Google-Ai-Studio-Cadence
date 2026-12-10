@@ -74,7 +74,7 @@ function getGrooveLabel(groove: number): string {
 export default function App() {
   const [gameState, setGameState] = useState<GameState>('TITLE');
   const [difficulty, setDifficulty] = useState<Difficulty>('easy');
-  const [speedScale, setSpeedScale] = useState<0.75 | 1 | 1.25>(1);
+  const [speedScale, setSpeedScale] = useState<0.75 | 1 | 1.25 | 1.5 | 2>(1);
   const [hitFxForSpotify, setHitFxForSpotify] = useState(false);
   // Tap-the-tile controls: on by default for touch screens, off for a keyboard PC. Remembered per device.
   const [tapTiles, setTapTiles] = useState<boolean>(() => {
@@ -145,6 +145,10 @@ export default function App() {
   const [playbackNotice, setPlaybackNotice] = useState<string | null>(null);
   // Phones: shown when no Spotify app is awake, instead of starting a silent game.
   const [needSpotifyApp, setNeedSpotifyApp] = useState(false);
+  // Settings rows are folded away on phones so the track list is not buried; always visible on large screens.
+  const [showSettings, setShowSettings] = useState(false);
+  // Resume could not wake the Spotify app (it went to sleep while paused).
+  const [resumeProblem, setResumeProblem] = useState(false);
   const allowSilentRef = useRef(false);
   const lastStartRef = useRef<{ track: TrackItem; diff: Difficulty; queue?: TrackItem[] } | null>(null);
   const [hud, setHud] = useState<HudSnapshot>({
@@ -1112,41 +1116,65 @@ export default function App() {
     } else if (playbackModeRef.current === 'silent_timer') {
       audioEngine.pauseSilentClock();
     }
+    setResumeProblem(false);
     setGameState('PAUSED');
   }, [gameState, selectedDeviceId]);
 
-  const resumeGame = useCallback(() => {
+  const resumeGame = useCallback(async () => {
     if (gameState !== 'PAUSED') return;
     if (playbackModeRef.current === 'spotify_sdk' && selectedTrack) {
       const pos = spotifySdk.getInterpolatedPositionMs();
       void spotifySdk.playTrack(selectedTrack.uri, pos, selectedTrack.durationMs || 180_000);
     } else if (playbackModeRef.current === 'live_spotify_sync' && selectedTrack) {
       const pos = Math.max(0, Math.floor(liveSyncRef.current.progressMs));
-      liveSyncRef.current.syncPerfMs = performance.now();
-      liveSyncRef.current.isPlaying = true;
-      liveSyncRef.current.graceUntilPerfMs = performance.now() + 3000;
       const browserId = spotifySdk.getDeviceId();
       const targetExternalId =
         selectedDeviceId !== 'auto' && selectedDeviceId !== browserId ? selectedDeviceId : undefined;
-      void fetch('/api/spotify/play', {
-        method: 'PUT',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          trackUri: selectedTrack.uri,
-          positionMs: pos,
-          deviceId: targetExternalId,
-          browserDeviceId: browserId || undefined,
-          preferExternal: true,
-        }),
-      }).catch(() => {});
+      let ok = false;
+      try {
+        const res = await fetch('/api/spotify/play', {
+          method: 'PUT',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            trackUri: selectedTrack.uri,
+            positionMs: pos,
+            deviceId: targetExternalId,
+            browserDeviceId: browserId || undefined,
+            preferExternal: true,
+          }),
+        });
+        ok = res.ok;
+      } catch {
+        ok = false;
+      }
+      if (!ok) {
+        // The Spotify app went to sleep while paused (common on iPhone). Stay paused instead of
+        // running silent tiles, and tell the player what to do.
+        setResumeProblem(true);
+        return;
+      }
+      liveSyncRef.current.syncPerfMs = performance.now();
+      liveSyncRef.current.isPlaying = true;
+      liveSyncRef.current.graceUntilPerfMs = performance.now() + 3000;
     } else if (playbackModeRef.current === 'preview_audio') {
       void audioEngine.resumePreviewAudio();
     } else if (playbackModeRef.current === 'silent_timer') {
       audioEngine.resumeSilentClock();
     }
+    setResumeProblem(false);
     setGameState('PLAYING');
   }, [gameState, selectedDeviceId, selectedTrack]);
+
+  // After a failed resume the player may choose to carry on with the tiles and no music.
+  const continueWithoutMusic = useCallback(() => {
+    const pos = Math.max(0, Math.floor(liveSyncRef.current.progressMs));
+    audioEngine.startSilentClock(pos);
+    playbackModeRef.current = 'silent_timer';
+    setPlaybackMode('silent_timer');
+    setResumeProblem(false);
+    setGameState('PLAYING');
+  }, []);
 
   const returnToTitle = useCallback(() => {
     stopAllPlayback(true);
@@ -1467,7 +1495,7 @@ export default function App() {
                 <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#f4f2ed] text-balance">
                   Play tiles synced to your Spotify music.
                 </h1>
-                <p className="mt-2.5 text-sm sm:text-base text-[#f4f2ed]/70 leading-relaxed">
+                <p className={`mt-2.5 text-sm sm:text-base text-[#f4f2ed]/70 leading-relaxed ${connected ? 'hidden lg:block' : ''}`}>
                   Connect your Spotify account to turn your Top Tracks, Liked Songs, Playlists, and live Now Playing tracks into 4-lane rhythm charts.
                 </p>
               </div>
@@ -1552,6 +1580,18 @@ export default function App() {
                 </div>
               )}
 
+              <button
+                type="button"
+                onClick={() => setShowSettings((v) => !v)}
+                aria-expanded={showSettings}
+                className="flex w-full items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#131722]/90 px-4 py-3 text-left text-sm font-semibold text-[#f4f2ed]/85 cursor-pointer lg:hidden"
+              >
+                <span>Settings</span>
+                <span className="font-mono text-xs text-[#f4f2ed]/55">
+                  {{ easy: 'Chill', normal: 'Groove', hard: 'Hyper' }[difficulty]} · {speedScale}x · {tapTiles ? 'Tap tiles' : 'Keys'} {showSettings ? '▴' : '▾'}
+                </span>
+              </button>
+              <div className={`${showSettings ? 'flex' : 'hidden'} flex-col gap-6 lg:flex`}>
               {/* Difficulty, Tile Speed & Latency Calibration Row */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#131722] p-1">
@@ -1579,7 +1619,7 @@ export default function App() {
                 </div>
 
                 <div className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#131722] p-1 font-mono">
-                  {([0.75, 1, 1.25] as const).map((scale) => (
+                  {([0.75, 1, 1.25, 1.5, 2] as const).map((scale) => (
                     <button
                       key={scale}
                       type="button"
@@ -1671,6 +1711,8 @@ export default function App() {
                 </div>
               </div>
 
+              </div>
+
               {/* Primary CTA */}
               <div className="flex flex-wrap items-center gap-4">
                 {!connected ? (
@@ -1697,19 +1739,19 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => void startTrack(selectedTrack, difficulty, visibleTracks)}
-                      className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-lg bg-[#1DB954] text-[#07110a] font-display text-base font-bold hover:bg-[#1ed760] active:scale-[0.98] transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1DB954]"
+                      className="inline-flex w-full sm:w-auto items-center justify-center gap-2.5 px-7 py-3.5 rounded-lg bg-[#1DB954] text-[#07110a] font-display text-base font-bold hover:bg-[#1ed760] active:scale-[0.98] transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1DB954]"
                     >
                       <Play className="h-4 w-4 fill-current" />
                       <span>Start Track</span>
                     </button>
-                    <span className="font-mono text-xs text-[#f4f2ed]/45">Enter to start</span>
+                    <span className="hidden font-mono text-xs text-[#f4f2ed]/45 lg:inline">Enter to start</span>
                   </>
                 ) : currentlyPlaying?.active && currentlyPlaying.track ? (
                   <button
                     type="button"
                     disabled={syncingLive}
                     onClick={() => void startLiveSyncedTrack(currentlyPlaying, difficulty)}
-                    className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-lg bg-[#1DB954] text-[#07110a] font-display text-base font-bold hover:bg-[#1ed760] active:scale-[0.98] transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                    className="inline-flex w-full sm:w-auto items-center justify-center gap-2.5 px-7 py-3.5 rounded-lg bg-[#1DB954] text-[#07110a] font-display text-base font-bold hover:bg-[#1ed760] active:scale-[0.98] transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                   >
                     <Radio className="h-4 w-4" />
                     <span>{syncingLive ? 'Syncing...' : 'Sync & Play Now Playing'}</span>
@@ -1718,7 +1760,7 @@ export default function App() {
                   <button
                     type="button"
                     disabled
-                    className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-lg border border-white/12 bg-[#131722] text-[#f4f2ed]/45 font-display text-base font-bold cursor-not-allowed whitespace-nowrap shrink-0"
+                    className="inline-flex w-full sm:w-auto items-center justify-center gap-2.5 px-7 py-3.5 rounded-lg border border-white/12 bg-[#131722] text-[#f4f2ed]/45 font-display text-base font-bold cursor-not-allowed whitespace-nowrap shrink-0"
                   >
                     <Play className="h-4 w-4" />
                     <span>Select a Spotify Track</span>
@@ -1728,7 +1770,7 @@ export default function App() {
             </div>
 
             {/* Single Flat Control-Hint Line */}
-            <p className="font-mono text-xs text-[#f4f2ed]/55">
+            <p className="hidden font-mono text-xs text-[#f4f2ed]/55 lg:block">
               {tapTiles
                 ? 'Tap the tiles · Space Pause · Esc Menu'
                 : 'D F J K or Arrow Keys · Tap Lanes · Space Pause · Esc Menu'}
@@ -1737,6 +1779,8 @@ export default function App() {
 
           {/* Right Track Deck (Spotify Library) */}
           <section className="relative z-10 flex w-full flex-1 flex-col border-t border-white/10 bg-[#0d1017]/90 p-5 sm:p-8 lg:h-full lg:min-h-0 lg:border-t-0 lg:border-l">
+            {/* Account, device picker and now-playing bar: folded into Settings on phones once connected */}
+            <div className={`${connected && !showSettings ? 'hidden' : 'block'} lg:block`}>
             {/* Spotify Connection Header */}
             <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
               {connected && spotifyUser ? (
@@ -1940,6 +1984,8 @@ export default function App() {
                 )}
               </div>
             )}
+
+            </div>
 
             {/* Deck Navigation Tabs (Spotify-only) */}
             {connected && (
@@ -2438,7 +2484,7 @@ export default function App() {
                   <div className="flex items-center justify-between rounded-lg border border-white/10 bg-[#0b0d12] px-3.5 py-2.5 text-xs">
                     <span className="text-[#f4f2ed]/75">Tile Speed</span>
                     <div className="inline-flex items-center gap-1 font-mono">
-                      {([0.75, 1, 1.25] as const).map((scale) => (
+                      {([0.75, 1, 1.25, 1.5, 2] as const).map((scale) => (
                         <button
                           key={scale}
                           type="button"
@@ -2519,6 +2565,30 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+
+                {resumeProblem && (
+                  <div className="mt-4 rounded-lg border border-amber-400/40 bg-amber-400/10 p-3.5 text-xs text-[#f4f2ed]/85">
+                    <p className="font-semibold text-amber-300">Spotify went to sleep while paused</p>
+                    <p className="mt-1 leading-relaxed">
+                      Open the Spotify app, play any song for a second, come back, and tap Resume again.
+                    </p>
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      <a
+                        href="spotify://"
+                        className="rounded-md bg-[#1DB954] px-3 py-2 text-xs font-bold text-[#07110a]"
+                      >
+                        Open Spotify
+                      </a>
+                      <button
+                        type="button"
+                        onClick={continueWithoutMusic}
+                        className="rounded-md border border-white/20 px-3 py-2 text-xs font-semibold text-[#f4f2ed] cursor-pointer"
+                      >
+                        Continue without music
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div className="mt-6 flex flex-col gap-2.5">
                   <button
