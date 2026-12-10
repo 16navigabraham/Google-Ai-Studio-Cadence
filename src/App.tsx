@@ -1483,7 +1483,8 @@ export default function App() {
               <button
                 type="button"
                 onClick={toggleMute}
-                aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+                aria-label={muted ? 'Unmute game sounds' : 'Mute game sounds'}
+                title={muted ? 'Unmute game sounds' : 'Mute game sounds (the Spotify app volume is separate)'}
                 className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-white/15 bg-[#131722]/90 text-[#f4f2ed]/80 hover:text-white hover:border-white/30 transition-colors cursor-pointer"
               >
                 {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
@@ -1861,60 +1862,27 @@ export default function App() {
               </div>
             </div>
 
-            {/* Playback Output / Spotify Device Picker */}
-            {connected && spotifyUser?.product !== 'free' && (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#131722] px-3.5 py-2">
-                <div className="flex items-center gap-2 min-w-0 text-xs">
-                  <Speaker className="h-3.5 w-3.5 shrink-0 text-[#1DB954]" />
-                  <span className="text-[#f4f2ed]/65 shrink-0">Play on</span>
-                  <select
-                    aria-label="Spotify playback device"
-                    value={selectedDeviceId}
-                    onChange={(e) => void handleSelectDevice(e.target.value)}
-                    className="max-w-[230px] truncate rounded border border-white/12 bg-[#0b0d12] px-2.5 py-1 text-xs font-medium text-[#f4f2ed] focus:border-[#1DB954] focus:outline-none cursor-pointer"
-                  >
-                    <option value="auto">Auto (Spotify App / Speaker first)</option>
-                    {devices.map((d) => {
-                      const isBrowser =
-                        d.id === spotifySdk.getDeviceId() || d.name === 'Cadence Rhythm Deck';
-                      return (
-                        <option key={d.id} value={d.id}>
-                          {isBrowser ? 'This Browser Tab (Cadence)' : `${d.name} (${d.type})`}
-                          {d.isActive ? ' · Active' : ''}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  {(selectedDeviceId === spotifySdk.getDeviceId() ||
-                    (selectedDeviceId === 'auto' &&
-                      sdkReady &&
-                      !devices.some(
-                        (d) =>
-                          d.id !== spotifySdk.getDeviceId() && d.name !== 'Cadence Rhythm Deck',
-                      ))) && (
-                    <button
-                      type="button"
-                      onClick={() => void handleResyncBrowserAudio()}
-                      disabled={audioSyncing}
-                      className="inline-flex items-center gap-1 rounded border border-white/12 bg-[#0b0d12] px-2.5 py-1 text-[11px] font-medium text-[#f4f2ed]/75 hover:text-white hover:border-white/25 cursor-pointer"
-                    >
-                      <span>{audioSyncing ? 'Syncing...' : 'Re-sync Speaker'}</span>
-                    </button>
-                  )}
+            {/* Playback goes to the Spotify app or speaker first, then to this page: no picker needed.
+                Re-sync only matters when the music plays in this browser tab on a computer. */}
+            {connected &&
+              spotifyUser?.product !== 'free' &&
+              !IS_TOUCH_DEVICE &&
+              sdkReady &&
+              !devices.some(
+                (d) => d.id !== spotifySdk.getDeviceId() && d.name !== 'Cadence Rhythm Deck',
+              ) && (
+                <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#131722] px-3.5 py-2 text-xs">
+                  <span className="text-[#f4f2ed]/65">Playing in this browser tab</span>
                   <button
                     type="button"
-                    onClick={() => void fetchDevices()}
-                    aria-label="Refresh Spotify devices"
-                    title="Refresh Spotify devices"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded border border-white/12 bg-[#0b0d12] text-[#f4f2ed]/70 hover:text-white hover:border-white/25 cursor-pointer"
+                    onClick={() => void handleResyncBrowserAudio()}
+                    disabled={audioSyncing}
+                    className="inline-flex items-center gap-1 rounded border border-white/12 bg-[#0b0d12] px-2.5 py-1 text-[11px] font-medium text-[#f4f2ed]/80 hover:text-white cursor-pointer disabled:opacity-60"
                   >
-                    <RefreshCw className={`h-3 w-3 ${devicesLoading ? 'animate-spin' : ''}`} />
+                    <span>{audioSyncing ? 'Syncing...' : 'Re-sync Speaker'}</span>
                   </button>
                 </div>
-              </div>
-            )}
+              )}
 
             {/* Live Currently Playing Sync Bar */}
             {connected && (
