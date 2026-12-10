@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { audioEngine } from '../lib/audioEngine';
-import { getScrollSpeedPxPerSec } from '../lib/beatmap';
+import { getScrollSpeedPxPerSec, getTempoSpeedFactor } from '../lib/beatmap';
 import type { BeatNote, Difficulty, HudSnapshot, Judgment } from '../types/game';
 
 interface RhythmCanvasProps {
@@ -291,7 +291,7 @@ export function RhythmCanvas({
       const hitY = height - Math.min(96, Math.max(68, height * 0.16));
       // Tap-tiles mode (touch): tall tiles that fill the lane; a tap on the tile itself hits it.
       const tapMode = tapTilesRef.current;
-      const scrollSpeedNow = getScrollSpeedPxPerSec(difficulty, speedScaleRef.current);
+      const scrollSpeedNow = getScrollSpeedPxPerSec(difficulty, speedScaleRef.current * getTempoSpeedFactor(bpm));
       const tapTileH = Math.min(176, Math.max(104, height * 0.22));
       const W = tapMode
         ? {
@@ -326,7 +326,10 @@ export function RhythmCanvas({
             const diff = Math.abs(n.timeMs - songTimeMs);
             if (touchTap) {
               const tileCenterY = hitY - ((n.timeMs - songTimeMs) / 1000) * scrollSpeedNow;
-              if (Math.abs((press.y as number) - tileCenterY) <= tapTileH / 2 + 22) {
+              // a hold tile is one long tile: its whole body, from the tail down to the head, can be touched
+              const bodyTopY = tileCenterY - (n.durationMs / 1000) * scrollSpeedNow;
+              const py = press.y as number;
+              if (py >= bodyTopY - tapTileH / 2 - 22 && py <= tileCenterY + tapTileH / 2 + 22) {
                 // the lowest (earliest) tile under the finger wins
                 bestAbsDiff = diff;
                 bestNote = n;
@@ -443,7 +446,7 @@ export function RhythmCanvas({
       // === RENDER ===
       ctx.clearRect(0, 0, width, height);
 
-      const scrollSpeed = getScrollSpeedPxPerSec(difficulty, speedScaleRef.current);
+      const scrollSpeed = getScrollSpeedPxPerSec(difficulty, speedScaleRef.current * getTempoSpeedFactor(bpm));
       const songTimeMs = getTimeRef.current() + offsetRef.current;
       const shakeX = shakePower > 0.2 ? (Math.random() - 0.5) * shakePower : 0;
       const shakeY = shakePower > 0.2 ? (Math.random() - 0.5) * shakePower : 0;
@@ -608,12 +611,12 @@ export function RhythmCanvas({
 
         // Sustain Ribbon with luminous inner spine
         if (n.durationMs > 0) {
-          const ribbonW = Math.max(18, laneWidth * 0.34);
+          const ribbonW = tapMode ? laneWidth - 6 : Math.max(18, laneWidth * 0.34);
           const rx = lx + (laneWidth - ribbonW) / 2;
-          const clampedHeadY = n.holding ? hitY : headY;
+          const clampedHeadY = n.holding ? Math.min(headY, hitY) : headY;
           const ribbonH = Math.max(0, clampedHeadY - tailTopY);
           if (ribbonH > 0) {
-            ctx.fillStyle = n.holding ? `${color}CC` : `${color}55`;
+            ctx.fillStyle = n.holding ? `${color}CC` : tapMode ? `${color}99` : `${color}55`;
             ctx.strokeStyle = n.holding ? lightColor : `${color}AA`;
             ctx.lineWidth = 1.5;
             ctx.beginPath();

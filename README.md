@@ -18,9 +18,9 @@ Pick a track from your library, top tracks or playlists, and tap the tiles as th
 ## How to play
 
 - **Keyboard:** `D` `F` `J` `K` or the arrow keys, one per lane, from left to right.
-- **Touch (tap tiles):** on a phone the tiles are tall and fill their lane, and you tap the tile itself. Tap it as it crosses the middle for a Perfect, or earlier on the tile for a Good. Tapping empty space does nothing. Several fingers at once work. This mode is on by default on touch screens, and the **Keys / Tap tiles** switch on the title screen changes it (your choice is remembered on that device).
+- **Touch (tap tiles):** on a phone the tiles are tall and fill their lane, and you tap the tile itself. Tap it as it crosses the middle for a Perfect, or earlier on the tile for a Good. Tapping empty space does nothing. Long (hold) tiles can be pressed anywhere along their length, and you keep your finger down until the end. Pairs need two fingers. Several fingers at once work. This mode is on by default on touch screens, and the **Keys / Tap tiles** switch on the title screen changes it (your choice is remembered on that device).
 - **Pause:** `Space` or `Esc`. On a phone, if the Spotify app has gone to sleep while paused, Resume keeps the game paused and offers **Open Spotify** or **Continue without music** instead of running silently. **Start the selected track:** `Enter` on the title screen.
-- **Difficulty:** easy, normal or hard (shown as Chill, Groove and Hyper). **Tile speed:** 0.75x up to 2x.
+- **Difficulty:** easy, normal or hard (shown as Chill, Groove and Hyper). **Tile speed:** 0.75x up to 2x, and on top of that the tiles fall a little faster for fast songs and slower for slow ones (neutral at 110 BPM), so the speed follows the song's feel.
 - **Settings** are folded into one line on phones so your tracks are near the top. Tap it to change difficulty, speed, controls, the timing offset, the Spotify device and your account.
 - **Judgements:** Perfect, Great, Good or Miss, with a score and a result screen at the end.
 - **Best scores** are saved per track in your browser (`localStorage`), so they stay on the device you play on.

@@ -28,6 +28,15 @@ export function resolveEffectiveBpm(track: TrackItem): number {
   return 98 + (h % 44);
 }
 
+/**
+ * Tiles fall faster for fast songs and slower for slow ones, so the speed matches the song's feel.
+ * 110 BPM is the neutral point; the range is kept gentle so no song becomes unplayable.
+ */
+export function getTempoSpeedFactor(bpm: number): number {
+  if (!Number.isFinite(bpm) || bpm <= 0) return 1;
+  return Math.min(1.4, Math.max(0.85, bpm / 110));
+}
+
 export function getScrollSpeedPxPerSec(difficulty: Difficulty, speedScale = 1): number {
   const base = difficulty === 'easy' ? 320 : difficulty === 'normal' ? 420 : 560;
   return base * speedScale;
