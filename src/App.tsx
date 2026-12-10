@@ -184,6 +184,8 @@ export default function App() {
   const [playbackNotice, setPlaybackNotice] = useState<string | null>(null);
   // Phones: shown when no Spotify app is awake, instead of starting a silent game.
   const [needSpotifyApp, setNeedSpotifyApp] = useState(false);
+  // What Spotify answered when it could not start the song, shown in the prompt so the cause is visible.
+  const [spotifyReason, setSpotifyReason] = useState<string | null>(null);
   // Settings rows are folded away on phones so the track list is not buried; always visible on large screens.
   const [showSettings, setShowSettings] = useState(false);
   // Resume could not wake the Spotify app (it went to sleep while paused).
@@ -787,6 +789,7 @@ export default function App() {
       let startedAudio = false;
       let playDurationMs = Math.min(trackToPlay.durationMs, 180_000);
       let playErrorCode: string | null = null;
+      let reasonText: string | null = null;
 
       const browserDeviceId = spotifySdk.getDeviceId();
       const isBrowserTarget = Boolean(browserDeviceId && selectedDeviceId === browserDeviceId);
@@ -811,6 +814,8 @@ export default function App() {
             deviceName?: string | null;
             isBrowserDevice?: boolean;
             code?: string;
+            error?: string;
+            devicesSeen?: string[];
           };
           if (playRes.ok) {
             mode = playData.isBrowserDevice ? 'spotify_sdk' : 'live_spotify_sync';
@@ -845,6 +850,17 @@ export default function App() {
           }
           if (playData.code) {
             playErrorCode = playData.code;
+          }
+          if (!playRes.ok) {
+            let said = '';
+            try {
+              const parsed = JSON.parse(playData.error || '{}') as { error?: { message?: string; reason?: string } };
+              said = parsed.error?.message || parsed.error?.reason || '';
+            } catch {
+              said = typeof playData.error === 'string' ? playData.error.slice(0, 120) : '';
+            }
+            const seen = playData.devicesSeen && playData.devicesSeen.length > 0 ? playData.devicesSeen.join(', ') : 'no devices';
+            reasonText = `Spotify said: ${said || playData.code || 'it could not start playback'}. Devices it can see: ${seen}.`;
           }
         } catch {
           // Network failure handled by fallback
@@ -920,6 +936,7 @@ export default function App() {
         spotifyUser?.product !== 'free'
       ) {
         setPlaybackNotice(null);
+        setSpotifyReason(reasonText);
         setNeedSpotifyApp(true);
         return;
       }
@@ -2928,6 +2945,11 @@ export default function App() {
               No Spotify app is awake on this phone, and the music cannot play inside this page. Open the Spotify
               app, play any song for a second, then come back and tap Try again.
             </p>
+            {spotifyReason && (
+              <p className="mt-2 break-words rounded-md bg-black/30 p-2.5 font-mono text-[11px] leading-relaxed text-[#f4f2ed]/65">
+                {spotifyReason}
+              </p>
+            )}
             <div className="mt-4 flex flex-col gap-2">
               <a
                 href="spotify://"

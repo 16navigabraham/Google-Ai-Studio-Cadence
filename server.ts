@@ -975,6 +975,10 @@ app.put('/api/spotify/play', async (req, res) => {
       (d): d is NonNullable<typeof d> & { id: string } => Boolean(d.id && !d.is_restricted),
     );
 
+    const devicesSeen = (devicesJson.devices || []).map(
+      (d) => `${d.name} (${d.type}${d.is_active ? ', active' : ''}${d.is_restricted ? ', restricted' : ''})`,
+    );
+
     if (targetDeviceId) {
       const matched = available.find((d) => d.id === targetDeviceId);
       usedDeviceName = matched?.name || null;
@@ -985,9 +989,11 @@ app.put('/api/spotify/play', async (req, res) => {
       );
       if (preferExternal) {
         if (external.length === 0 && devicesResp.ok) {
+          console.warn(`Spotify play: no external device listed (devices seen: ${devicesSeen.join('; ') || 'none'})`);
           res.status(404).json({
             code: 'NO_ACTIVE_DEVICE',
             error: 'No external Spotify device awake',
+            devicesSeen,
           });
           return;
         }
@@ -1028,6 +1034,7 @@ app.put('/api/spotify/play', async (req, res) => {
 
     if (!resp.ok && resp.status !== 204) {
       const errText = await resp.text();
+      console.warn(`Spotify play failed: HTTP ${resp.status} on ${usedDeviceName || targetDeviceId || 'default device'}: ${errText.slice(0, 200)}`);
       const lower = errText.toLowerCase();
       const code = lower.includes('premium')
         ? 'PREMIUM_REQUIRED'
@@ -1037,6 +1044,7 @@ app.put('/api/spotify/play', async (req, res) => {
       res.status(resp.status === 401 ? 401 : resp.status === 403 ? 403 : 400).json({
         code,
         error: errText || 'Playback start failed',
+        devicesSeen,
       });
       return;
     }
