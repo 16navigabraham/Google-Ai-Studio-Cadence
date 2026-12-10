@@ -72,6 +72,25 @@ export default function App() {
   const [difficulty, setDifficulty] = useState<Difficulty>('easy');
   const [speedScale, setSpeedScale] = useState<0.75 | 1 | 1.25>(1);
   const [hitFxForSpotify, setHitFxForSpotify] = useState(false);
+  // Tap-the-tile controls: on by default for touch screens, off for a keyboard PC. Remembered per device.
+  const [tapTiles, setTapTiles] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem('cadence.tapTiles');
+      if (saved === '1') return true;
+      if (saved === '0') return false;
+    } catch {
+      // storage unavailable: fall through to the device default
+    }
+    return typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true;
+  });
+  const chooseTapTiles = (value: boolean) => {
+    setTapTiles(value);
+    try {
+      window.localStorage.setItem('cadence.tapTiles', value ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  };
   const [muted, setMuted] = useState(false);
   const [offsetMs, setOffsetMs] = useState(0);
 
@@ -1557,6 +1576,26 @@ export default function App() {
                   ))}
                 </div>
 
+                <div className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#131722] p-1">
+                  {([false, true] as const).map((value) => (
+                    <button
+                      key={String(value)}
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playUiTick();
+                        chooseTapTiles(value);
+                      }}
+                      className={`px-2.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        tapTiles === value
+                          ? 'bg-[#f4f2ed] text-[#0b0d12]'
+                          : 'text-[#f4f2ed]/70 hover:text-[#f4f2ed]'
+                      }`}
+                    >
+                      {value ? 'Tap tiles' : 'Keys'}
+                    </button>
+                  ))}
+                </div>
+
                 <div className="flex items-center gap-2 text-xs text-[#f4f2ed]/75">
                   <SlidersHorizontal className="h-3.5 w-3.5 text-[#f4f2ed]/50" />
                   <span>Offset</span>
@@ -1668,7 +1707,9 @@ export default function App() {
 
             {/* Single Flat Control-Hint Line */}
             <p className="font-mono text-xs text-[#f4f2ed]/55">
-              D F J K or Arrow Keys · Tap Lanes · Space Pause · Esc Menu
+              {tapTiles
+                ? 'Tap the tiles · Space Pause · Esc Menu'
+                : 'D F J K or Arrow Keys · Tap Lanes · Space Pause · Esc Menu'}
             </p>
           </section>
 
@@ -2248,6 +2289,7 @@ export default function App() {
             difficulty={difficulty}
             speedScale={speedScale}
             hitFxEnabled={hitFxForSpotify}
+            tapTiles={tapTiles}
             totalMs={activeTotalMs}
             paused={gameState === 'PAUSED'}
             offsetMs={offsetMs}

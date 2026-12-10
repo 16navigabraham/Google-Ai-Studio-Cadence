@@ -9,6 +9,7 @@ interface RhythmCanvasProps {
   difficulty: Difficulty;
   speedScale?: number;
   hitFxEnabled?: boolean;
+  tapTiles?: boolean;
   totalMs: number;
   paused: boolean;
   offsetMs: number;
@@ -63,6 +64,7 @@ export function RhythmCanvas({
   difficulty,
   speedScale = 1,
   hitFxEnabled = false,
+  tapTiles = false,
   totalMs,
   paused,
   offsetMs,
@@ -75,6 +77,7 @@ export function RhythmCanvas({
   const offsetRef = useRef(offsetMs);
   const speedScaleRef = useRef(speedScale);
   const hitFxRef = useRef(hitFxEnabled);
+  const tapTilesRef = useRef(tapTiles);
   const getTimeRef = useRef(getPlaybackTimeMs);
   const onHudRef = useRef(onHudUpdate);
   const onFinishRef = useRef(onFinish);
@@ -83,6 +86,7 @@ export function RhythmCanvas({
   offsetRef.current = offsetMs;
   speedScaleRef.current = speedScale;
   hitFxRef.current = hitFxEnabled;
+  tapTilesRef.current = tapTiles;
   getTimeRef.current = getPlaybackTimeMs;
   onHudRef.current = onHudUpdate;
   onFinishRef.current = onFinish;
@@ -90,7 +94,7 @@ export function RhythmCanvas({
   // Input state kept purely in refs so 60fps loop never triggers React renders
   const heldLanesRef = useRef<boolean[]>([false, false, false, false]);
   const hoveredLaneRef = useRef<number | null>(null);
-  const justPressedQueueRef = useRef<number[]>([]);
+  const justPressedQueueRef = useRef<Array<{ lane: number; y: number | null }>>([]);
   const activePointersRef = useRef<Map<number, number>>(new Map());
 
   useEffect(() => {
@@ -253,7 +257,7 @@ export function RhythmCanvas({
       if (lane === undefined) return;
       if (!e.repeat) {
         heldLanesRef.current[lane] = true;
-        justPressedQueueRef.current.push(lane);
+        justPressedQueueRef.current.push({ lane, y: null });
       }
     };
 
@@ -285,6 +289,18 @@ export function RhythmCanvas({
       const highwayLeft = (width - highwayWidth) / 2;
       const laneWidth = highwayWidth / 4;
       const hitY = height - Math.min(96, Math.max(68, height * 0.16));
+      // Tap-tiles mode (touch): tall tiles that fill the lane; a tap on the tile itself hits it.
+      const tapMode = tapTilesRef.current;
+      const scrollSpeedNow = getScrollSpeedPxPerSec(difficulty, speedScaleRef.current);
+      const tapTileH = Math.min(176, Math.max(104, height * 0.22));
+      const W = tapMode
+        ? {
+            PERFECT: 90,
+            GREAT: 150,
+            // a tap anywhere on the tile counts, so the window is half the tile's height in time
+            GOOD: Math.max(210, (tapTileH / 2 / scrollSpeedNow) * 1000 + 30),
+          }
+        : HIT_WINDOWS;
 
       if (!pausedRef.current && !finished) {
         if (hitstopTimer > 0) {
@@ -295,7 +311,8 @@ export function RhythmCanvas({
 
         // Process edge-triggered lane presses
         while (justPressedQueueRef.current.length > 0) {
-          const lane = justPressedQueueRef.current.shift()!;
+          const press = justPressedQueueRef.current.shift()!;
+          const lane = press.lane;
           receptorKick[lane] = Math.max(receptorKick[lane], 0.65);
 
           let bestNote: BeatNote | null = null;
@@ -304,11 +321,16 @@ export function RhythmCanvas({
             const n = simNotes[i];
             if (n.lane !== lane || n.hit || n.missed) continue;
             const diff = Math.abs(n.timeMs - songTimeMs);
-            if (diff <= HIT_WINDOWS.GOOD && diff < bestAbsDiff) {
+            // in tap mode a touch must land on the tile (with a finger-sized margin); key presses use timing only
+            const touchOnTile =
+              !tapMode ||
+              press.y === null ||
+              Math.abs(press.y - (hitY - ((n.timeMs - songTimeMs) / 1000) * scrollSpeedNow)) <= tapTileH / 2 + 22;
+            if (diff <= W.GOOD && diff < bestAbsDiff && touchOnTile) {
               bestAbsDiff = diff;
               bestNote = n;
             }
-            if (n.timeMs - songTimeMs > HIT_WINDOWS.GOOD) break;
+            if (n.timeMs - songTimeMs > W.GOOD) break;
           }
 
           if (bestNote) {
@@ -317,16 +339,16 @@ export function RhythmCanvas({
               bestNote.holding = true;
             }
             const judgment: Judgment =
-              bestAbsDiff <= HIT_WINDOWS.PERFECT
+              bestAbsDiff <= W.PERFECT
                 ? 'PERFECT'
-                : bestAbsDiff <= HIT_WINDOWS.GREAT
+                : bestAbsDiff <= W.GREAT
                   ? 'GREAT'
                   : 'GOOD';
             registerJudgment(
               lane,
               judgment,
               highwayLeft + lane * laneWidth + laneWidth / 2,
-              hitY,
+              tapMode ? hitY - ((bestNote.timeMs - songTimeMs) / 1000) * scrollSpeedNow : hitY,
             );
           }
         }
@@ -334,7 +356,7 @@ export function RhythmCanvas({
         // Update sustain holds & missed notes
         for (let i = 0; i < simNotes.length; i++) {
           const n = simNotes[i];
-          if (!n.hit && !n.missed && songTimeMs - n.timeMs > HIT_WINDOWS.GOOD) {
+          if (!n.hit && !n.missed && songTimeMs - n.timeMs > W.GOOD) {
             n.missed = true;
             registerJudgment(
               n.lane,
@@ -479,10 +501,10 @@ export function RhythmCanvas({
       }
 
       // Receptor Strike Line & Sculpted Targets
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.fillStyle = tapMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(255, 255, 255, 0.22)';
       ctx.fillRect(highwayLeft, hitY - 1, highwayWidth, 2);
 
-      for (let l = 0; l < 4; l++) {
+      for (let l = 0; l < 4 && !tapMode; l++) {
         const lx = highwayLeft + l * laneWidth;
         const kickScale = 1 - receptorKick[l] * 0.08;
         const boxW = (laneWidth - 14) * kickScale;
@@ -555,7 +577,7 @@ export function RhythmCanvas({
       }
 
       // Falling Notes & Sustain Trails
-      const tileH = 34;
+      const tileH = tapMode ? tapTileH : 34;
       for (let i = 0; i < simNotes.length; i++) {
         const n = simNotes[i];
         if (n.hit && !n.holding) continue;
@@ -596,11 +618,11 @@ export function RhythmCanvas({
 
         // Tactile Beveled Tile Head
         if (!n.holding) {
-          const tileW = laneWidth - 14;
-          const tx = lx + 7;
+          const tileW = tapMode ? laneWidth - 6 : laneWidth - 14;
+          const tx = lx + (laneWidth - tileW) / 2;
           const ty = headY - tileH / 2;
           const distMs = Math.abs(n.timeMs - songTimeMs);
-          const inWindow = !n.missed && distMs <= HIT_WINDOWS.GREAT;
+          const inWindow = !n.missed && distMs <= W.GREAT;
 
           // Subtle soft halo when approaching the strike window
           if (inWindow) {
@@ -638,8 +660,17 @@ export function RhythmCanvas({
           // Centered tactile groove bar
           ctx.fillStyle = n.missed ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.88)';
           ctx.beginPath();
-          ctx.roundRect(tx + tileW * 0.24, headY - 2, tileW * 0.52, 4, 2);
+          ctx.roundRect(tx + tileW * 0.24, headY - 2, tapMode ? 0 : tileW * 0.52, 4, 2);
           ctx.fill();
+
+          if (tapMode && !n.missed) {
+            // tap target ring in the middle of a tall tile
+            ctx.strokeStyle = 'rgba(255,255,255,0.78)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(tx + tileW / 2, headY, Math.min(18, tileW * 0.2), 0, Math.PI * 2);
+            ctx.stroke();
+          }
 
           // Bottom depth bevel
           ctx.fillStyle = 'rgba(0,0,0,0.32)';
@@ -729,7 +760,10 @@ export function RhythmCanvas({
         hoveredLaneRef.current = lane;
         activePointersRef.current.set(e.pointerId, lane);
         heldLanesRef.current[lane] = true;
-        justPressedQueueRef.current.push(lane);
+        justPressedQueueRef.current.push({
+          lane,
+          y: e.clientY - e.currentTarget.getBoundingClientRect().top,
+        });
       }}
       onPointerUp={(e) => {
         const lane = activePointersRef.current.get(e.pointerId);

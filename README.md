@@ -18,7 +18,7 @@ Pick a track from your library, top tracks or playlists, and tap the tiles as th
 ## How to play
 
 - **Keyboard:** `D` `F` `J` `K` or the arrow keys, one per lane, from left to right.
-- **Touch:** tap a lane. Several fingers at once work, so chords are possible.
+- **Touch (tap tiles):** on a phone the tiles are tall and fill their lane, and you tap the tile itself. Tap it as it crosses the middle for a Perfect, or earlier on the tile for a Good. Tapping empty space does nothing. Several fingers at once work. This mode is on by default on touch screens, and the **Keys / Tap tiles** switch on the title screen changes it (your choice is remembered on that device).
 - **Pause:** `Space` or `Esc`. **Start the selected track:** `Enter` on the title screen.
 - **Difficulty:** easy, normal or hard.
 - **Judgements:** Perfect, Great, Good or Miss, with a score and a result screen at the end.
