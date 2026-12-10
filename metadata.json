@@ -1,0 +1,6 @@
+{
+  "name": "Cadence",
+  "description": "A 4-lane rhythm tile arcade game powered by your Spotify library, top tracks, and playlists.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
