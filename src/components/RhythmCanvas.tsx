@@ -123,6 +123,32 @@ export function RhythmCanvas({
     const laneFlash = [0, 0, 0, 0];
     const receptorKick = [0, 0, 0, 0];
     const hitRingProgress = [1, 1, 1, 1];
+
+    // Style state: which tiles are pairs, drifting stars, hit ripples, and the combo-milestone flash.
+    const pairOf = new Map<number, BeatNote>();
+    {
+      const byTime = new Map<number, BeatNote[]>();
+      for (const n of simNotes) {
+        if (n.durationMs > 0) continue;
+        const group = byTime.get(n.timeMs) ?? [];
+        group.push(n);
+        byTime.set(n.timeMs, group);
+      }
+      for (const group of byTime.values()) {
+        if (group.length === 2) {
+          pairOf.set(group[0].id, group[1]);
+          pairOf.set(group[1].id, group[0]);
+        }
+      }
+    }
+    const stars = Array.from({ length: 46 }, (_, i) => ({
+      x: ((i * 97) % 100) / 100,
+      y: ((i * 53) % 100) / 100,
+      size: 0.8 + ((i * 31) % 10) / 8,
+      speed: 8 + ((i * 17) % 14),
+    }));
+    const ripples = Array.from({ length: 10 }, () => ({ active: false, x: 0, y: 0, age: 0, color: '#FFFFFF' }));
+    let milestoneFlash = 0;
     let feedback: FloatingFeedback | null = null;
 
     let score = 0;
@@ -226,6 +252,23 @@ export function RhythmCanvas({
         spawnBurst(receptorX, hitY, '#94A3B8', 6);
       }
 
+      // a ripple ring on every hit, and a burst of colour on every 10th combo
+      for (const r of ripples) {
+        if (!r.active) {
+          r.active = true;
+          r.x = receptorX;
+          r.y = hitY;
+          r.age = 0;
+          r.color = judgment === 'PERFECT' ? '#FFFFFF' : LANE_LIGHT_COLORS[lane];
+          break;
+        }
+      }
+      if (combo > 0 && combo % 10 === 0) {
+        milestoneFlash = 1;
+        spawnBurst(receptorX, hitY, '#F59E0B', 10);
+        spawnBurst(receptorX, hitY, '#A78BFA', 10);
+        spawnBurst(receptorX, hitY, '#38BDF8', 10);
+      }
       laneFlash[lane] = 1;
       receptorKick[lane] = 1;
       hitRingProgress[lane] = 0;
@@ -404,6 +447,13 @@ export function RhythmCanvas({
         }
 
         // Decay visual timers
+        milestoneFlash = Math.max(0, milestoneFlash - dt * 2.2);
+        for (const r of ripples) {
+          if (r.active) {
+            r.age += dt;
+            if (r.age > 0.45) r.active = false;
+          }
+        }
         for (let l = 0; l < 4; l++) {
           laneFlash[l] = Math.max(0, laneFlash[l] - dt * 4.5);
           receptorKick[l] = Math.max(0, receptorKick[l] - dt * 6);
@@ -462,6 +512,19 @@ export function RhythmCanvas({
       ctx.fillStyle = deckGrad;
       ctx.fillRect(highwayLeft, 0, highwayWidth, height);
 
+      // The highway breathes with the song's tempo, and glows more as the combo grows
+      const beatPhase = (((songTimeMs % beatIntervalMs) + beatIntervalMs) % beatIntervalMs) / beatIntervalMs;
+      const pulse = Math.pow(1 - beatPhase, 3);
+      const comboGlow = Math.min(1, combo / 40);
+      ctx.fillStyle = `rgba(29, 185, 84, ${(0.03 + comboGlow * 0.05) * pulse + milestoneFlash * 0.12})`;
+      ctx.fillRect(highwayLeft, 0, highwayWidth, height);
+      // slow drifting stars
+      for (const star of stars) {
+        const sy = (star.y * height + (songTimeMs / 1000) * star.speed) % height;
+        ctx.fillStyle = `rgba(255, 255, 255, ${0.1 + star.size * 0.07})`;
+        ctx.fillRect(highwayLeft + star.x * highwayWidth, sy, star.size, star.size);
+      }
+
       // Lane columns + hover aim + active hold beam glow
       for (let l = 0; l < 4; l++) {
         const lx = highwayLeft + l * laneWidth;
@@ -495,7 +558,7 @@ export function RhythmCanvas({
       }
 
       // Outer highway rails with crisp inner edge
-      ctx.fillStyle = 'rgba(29, 185, 84, 0.28)';
+      ctx.fillStyle = `rgba(29, 185, 84, ${0.28 + pulse * 0.35 + comboGlow * 0.2})`;
       ctx.fillRect(highwayLeft - 2, 0, 2, height);
       ctx.fillRect(highwayLeft + highwayWidth, 0, 2, height);
       ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
@@ -609,6 +672,25 @@ export function RhythmCanvas({
         const darkColor = n.missed ? '#1E293B' : LANE_DARK_COLORS[n.lane];
         const lightColor = n.missed ? '#64748B' : LANE_LIGHT_COLORS[n.lane];
 
+        // Pairs: a glowing bar joins the two tiles so they read as "two fingers"
+        const partner = tapMode ? pairOf.get(n.id) : undefined;
+        if (partner && !n.hit && !partner.hit && !n.missed && partner.lane > n.lane) {
+          const x1 = lx + laneWidth / 2;
+          const x2 = highwayLeft + partner.lane * laneWidth + laneWidth / 2;
+          ctx.save();
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+          ctx.lineWidth = 14;
+          ctx.beginPath();
+          ctx.moveTo(x1, headY);
+          ctx.lineTo(x2, headY);
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+          ctx.lineWidth = 5;
+          ctx.stroke();
+          ctx.restore();
+        }
+
         // Sustain Ribbon with luminous inner spine
         if (n.durationMs > 0) {
           const ribbonW = tapMode ? laneWidth - 6 : Math.max(18, laneWidth * 0.34);
@@ -628,6 +710,27 @@ export function RhythmCanvas({
             const coreW = Math.max(4, ribbonW * 0.24);
             ctx.fillStyle = n.holding ? '#FFFFFF' : `${lightColor}CC`;
             ctx.fillRect(lx + (laneWidth - coreW) / 2, tailTopY + 3, coreW, Math.max(0, ribbonH - 6));
+
+            // Arrows flowing down the body say "press and keep your finger here"
+            if (tapMode && ribbonH > 44) {
+              ctx.save();
+              ctx.strokeStyle = n.holding ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.6)';
+              ctx.lineWidth = 3;
+              ctx.lineCap = 'round';
+              ctx.lineJoin = 'round';
+              const gap = 54;
+              const phase = ((songTimeMs / 1000) * 70) % gap;
+              const cx = lx + laneWidth / 2;
+              for (let cy = tailTopY + 18 + phase - gap; cy < clampedHeadY - tileH / 2 - 8; cy += gap) {
+                if (cy < tailTopY + 12) continue;
+                ctx.beginPath();
+                ctx.moveTo(cx - 10, cy - 6);
+                ctx.lineTo(cx, cy + 5);
+                ctx.lineTo(cx + 10, cy - 6);
+                ctx.stroke();
+              }
+              ctx.restore();
+            }
           }
         }
 
@@ -666,6 +769,23 @@ export function RhythmCanvas({
           ctx.roundRect(tx + 0.5, ty + 0.5, tileW - 1, tileH - 1, 8.5);
           ctx.stroke();
 
+          // A band of light that sweeps across the tile
+          if (tapMode && !n.missed) {
+            const sweep = (songTimeMs / 1400 + n.id * 0.31) % 1;
+            const bandX = tx - tileW * 0.6 + sweep * tileW * 2.2;
+            ctx.save();
+            ctx.beginPath();
+            ctx.roundRect(tx, ty, tileW, tileH, 9);
+            ctx.clip();
+            const shine = ctx.createLinearGradient(bandX, ty, bandX + tileW * 0.4, ty + tileH);
+            shine.addColorStop(0, 'rgba(255,255,255,0)');
+            shine.addColorStop(0.5, 'rgba(255,255,255,0.24)');
+            shine.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.fillStyle = shine;
+            ctx.fillRect(tx, ty, tileW, tileH);
+            ctx.restore();
+          }
+
           // Top specular sheen
           ctx.fillStyle = 'rgba(255,255,255,0.45)';
           ctx.beginPath();
@@ -679,12 +799,36 @@ export function RhythmCanvas({
           ctx.fill();
 
           if (tapMode && !n.missed) {
-            // tap target ring in the middle of a tall tile
-            ctx.strokeStyle = 'rgba(255,255,255,0.78)';
-            ctx.lineWidth = 3;
-            ctx.beginPath();
-            ctx.arc(tx + tileW / 2, headY, Math.min(18, tileW * 0.2), 0, Math.PI * 2);
-            ctx.stroke();
+            const markR = Math.min(18, tileW * 0.2);
+            const mx = tx + tileW / 2;
+            // a ring that breathes outward says "tap me"
+            const breathe = 1 + 0.12 * Math.sin(songTimeMs / 180 + n.id);
+            if (n.durationMs > 0) {
+              // hold tile: a solid dot, because you press and stay
+              ctx.fillStyle = 'rgba(255,255,255,0.92)';
+              ctx.beginPath();
+              ctx.arc(mx, headY, markR * 0.55 * breathe, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+              ctx.lineWidth = 3;
+              ctx.beginPath();
+              ctx.arc(mx, headY, markR * breathe, 0, Math.PI * 2);
+              ctx.stroke();
+            } else {
+              ctx.strokeStyle = 'rgba(255,255,255,0.82)';
+              ctx.lineWidth = 3;
+              ctx.beginPath();
+              ctx.arc(mx, headY, markR * breathe, 0, Math.PI * 2);
+              ctx.stroke();
+              if (pairOf.has(n.id)) {
+                // pair tile: a second ring, "two fingers"
+                ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(mx, headY, markR * breathe + 8, 0, Math.PI * 2);
+                ctx.stroke();
+              }
+            }
           }
 
           // Bottom depth bevel
@@ -694,6 +838,19 @@ export function RhythmCanvas({
           ctx.fill();
         }
       }
+
+      // Ripple rings from recent hits
+      for (const r of ripples) {
+        if (!r.active) continue;
+        const t = r.age / 0.45;
+        ctx.globalAlpha = (1 - t) * 0.85;
+        ctx.strokeStyle = r.color;
+        ctx.lineWidth = 3 * (1 - t) + 1;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, 14 + t * 52, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
 
       // Pooled Particle Bursts
       for (let i = 0; i < particles.length; i++) {
