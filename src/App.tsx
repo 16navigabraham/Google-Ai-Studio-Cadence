@@ -118,6 +118,8 @@ export default function App() {
     }
     return typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true;
   });
+  // Key pads make no sense on a touch screen, so phones and tablets always use tap tiles.
+  const tapTilesActive = IS_TOUCH_DEVICE ? true : tapTiles;
   const chooseTapTiles = (value: boolean) => {
     setTapTiles(value);
     try {
@@ -1601,7 +1603,7 @@ export default function App() {
                         href={`https://open.spotify.com/track/${encodeURIComponent(selectedTrack.id)}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[#f4f2ed]/65 hover:text-[#1DB954] transition-colors whitespace-nowrap shrink-0"
+                        className="hidden lg:inline-flex items-center gap-1 text-[11px] font-medium text-[#f4f2ed]/65 hover:text-[#1DB954] transition-colors whitespace-nowrap shrink-0"
                       >
                         <span>Open in Spotify</span>
                         <ExternalLink className="h-3 w-3" />
@@ -1660,7 +1662,7 @@ export default function App() {
               >
                 <span>Settings</span>
                 <span className="font-mono text-xs text-[#f4f2ed]/55">
-                  {{ easy: 'Chill', normal: 'Groove', hard: 'Hyper' }[difficulty]} · {speedScale}x · {tapTiles ? 'Tap tiles' : 'Keys'} {showSettings ? '▴' : '▾'}
+                  {{ easy: 'Chill', normal: 'Groove', hard: 'Hyper' }[difficulty]} · {speedScale}x {showSettings ? '▴' : '▾'}
                 </span>
               </button>
               <div className={`${showSettings ? 'flex' : 'hidden'} flex-col gap-6 lg:flex`}>
@@ -1710,6 +1712,7 @@ export default function App() {
                   ))}
                 </div>
 
+                {!IS_TOUCH_DEVICE && (
                 <div className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#131722] p-1">
                   {([false, true] as const).map((value) => (
                     <button
@@ -1729,6 +1732,7 @@ export default function App() {
                     </button>
                   ))}
                 </div>
+                )}
 
                 <div className="flex items-center gap-2 text-xs text-[#f4f2ed]/75">
                   <SlidersHorizontal className="h-3.5 w-3.5 text-[#f4f2ed]/50" />
@@ -1843,7 +1847,7 @@ export default function App() {
 
             {/* Single Flat Control-Hint Line */}
             <p className="hidden font-mono text-xs text-[#f4f2ed]/55 lg:block">
-              {tapTiles
+              {tapTilesActive
                 ? 'Tap the tiles · Space Pause · Esc Menu'
                 : 'D F J K or Arrow Keys · Tap Lanes · Space Pause · Esc Menu'}
             </p>
@@ -2396,7 +2400,7 @@ export default function App() {
             difficulty={difficulty}
             speedScale={speedScale}
             hitFxEnabled={hitFxForSpotify}
-            tapTiles={tapTiles}
+            tapTiles={tapTilesActive}
             totalMs={activeTotalMs}
             paused={gameState === 'PAUSED'}
             offsetMs={offsetMs}
@@ -2433,7 +2437,7 @@ export default function App() {
                     {selectedTrack.name}
                   </div>
                   <div className="truncate text-[11px] sm:text-xs text-[#f4f2ed]/70">{selectedTrack.artist}</div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 sm:gap-2 font-mono text-[10px] sm:text-[11px] text-[#f4f2ed]/55 tabular-nums">
+                  <div className="mt-0.5 hidden sm:flex flex-wrap items-center gap-1.5 sm:gap-2 font-mono text-[10px] sm:text-[11px] text-[#f4f2ed]/55 tabular-nums">
                     <span>{activeBpm} BPM</span>
                     <span aria-hidden="true">·</span>
                     <span className="capitalize hidden sm:inline">{difficulty}</span>
@@ -2451,12 +2455,12 @@ export default function App() {
                   <div className="font-display text-xl sm:text-3xl font-extrabold leading-none text-[#f4f2ed]">
                     {hud.score.toLocaleString()}
                   </div>
-                  <div className="mt-1 flex items-center justify-end gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-[#f4f2ed]/75">
+                  <div className="mt-1 hidden sm:flex items-center justify-end gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-[#f4f2ed]/75">
                     <span>{hud.accuracy.toFixed(1)}%</span>
                     <span aria-hidden="true">·</span>
                     <span className="text-amber-400">{hud.combo}x</span>
                   </div>
-                  <div className="mt-1.5 flex items-center justify-end gap-2 text-[10px] sm:text-[11px]">
+                  <div className="mt-1.5 hidden sm:flex items-center justify-end gap-2 text-[10px] sm:text-[11px]">
                     <span className="text-[#f4f2ed]/65">
                       GROOVE {hud.groove}% <span className="hidden sm:inline">· {getGrooveLabel(hud.groove)}</span>
                     </span>
@@ -2492,7 +2496,7 @@ export default function App() {
               </div>
             </div>
 
-            {playbackNotice && (
+            {playbackNotice && !(IS_TOUCH_DEVICE && /^(Playing|Synced)/.test(playbackNotice)) && (
               <div className="pointer-events-auto flex flex-wrap items-center gap-3 self-start font-mono text-[11px] text-[#f4f2ed]/65">
                 <span>{playbackNotice}</span>
                 {playbackMode === 'silent_timer' && (
