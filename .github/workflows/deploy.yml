@@ -1,0 +1,96 @@
+name: Deploy
+
+# Every push to main is type-checked and built, then deployed to the Oracle VM over SSH.
+# One repository secret is needed (Settings > Secrets and variables > Actions):
+#   DEPLOY_SSH_KEY  a private key whose public half is in the VM's ~/.ssh/authorized_keys
+# The Spotify client ID and secret stay in the VM's own .env (never in GitHub). The server's
+# address, user and host key are not secret, so they live below.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "LICENSE"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer push waits for the running one instead of cancelling it mid-build.
+concurrency:
+  group: deploy-cadence
+  cancel-in-progress: false
+
+env:
+  SERVER_IP: 145.241.232.214
+  SERVER_USER: ubuntu
+  SERVER_HOST_KEY: "145.241.232.214 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBmPWZg2G3V4WRNhglYCMgaVlpedf4PVS1u+xXiRaACX"
+  APP_DIR: ~/Google-Ai-Studio-Cadence
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Type check
+        run: bun run lint
+      - name: Build
+        run: bun run build
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check settings
+        id: check
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          # Until the secret exists, skip the deploy with a notice instead of failing.
+          if [ -z "$SSH_KEY" ]; then
+            echo "::notice::Not deploying yet; add the DEPLOY_SSH_KEY repository secret."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up SSH
+        if: steps.check.outputs.ready == 'true'
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$SERVER_HOST_KEY" > ~/.ssh/known_hosts
+
+      - name: Deploy ${{ github.sha }}
+        if: steps.check.outputs.ready == 'true'
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes "$SERVER_USER@$SERVER_IP" bash -s -- "$SHA" <<'REMOTE'
+          set -euo pipefail
+          sha="$1"
+          cd ~/Google-Ai-Studio-Cadence
+          if docker info >/dev/null 2>&1; then D=(docker); else D=(sudo docker); fi
+          "${D[@]}" network inspect edge >/dev/null 2>&1 || "${D[@]}" network create edge >/dev/null
+          # .env holds the Spotify secret and is not tracked by git, so a hard reset never touches it.
+          git fetch --quiet origin main
+          git reset --quiet --hard "$sha"
+          echo "Deploying $(git rev-parse --short HEAD)"
+          "${D[@]}" compose up -d --build
+          "${D[@]}" image prune -f >/dev/null
+          status=unknown
+          for _ in $(seq 1 30); do
+            status="$("${D[@]}" inspect -f '{{.State.Health.Status}}' cadence 2>/dev/null || echo unknown)"
+            if [ "$status" = "healthy" ]; then echo "Healthy: cadence"; exit 0; fi
+            sleep 5
+          done
+          echo "Not healthy after 150s (status: $status). Recent logs:" >&2
+          "${D[@]}" compose logs --tail 40 cadence >&2
+          exit 1
+          REMOTE
