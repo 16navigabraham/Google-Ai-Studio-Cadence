@@ -77,6 +77,19 @@ const SPEED_CHOICES = [0.75, 1, 1.25, 1.5, 2] as const;
 type SpeedChoice = (typeof SPEED_CHOICES)[number];
 const FLOW_CHOICES: PlaylistFlowMode[] = ['auto_countdown', 'auto_instant', 'pause_manual'];
 
+// What Spotify answered when it refused to play, in one short line.
+function explainPlayFailure(data: { code?: string; error?: string; devicesSeen?: string[] }): string {
+  let said = '';
+  try {
+    const parsed = JSON.parse(data.error || '{}') as { error?: { message?: string; reason?: string } };
+    said = parsed.error?.message || parsed.error?.reason || '';
+  } catch {
+    said = typeof data.error === 'string' ? data.error.slice(0, 120) : '';
+  }
+  const seen = data.devicesSeen && data.devicesSeen.length > 0 ? data.devicesSeen.join(', ') : 'no devices';
+  return `Spotify said: ${said || data.code || 'it could not start playback'}. Devices it can see: ${seen}.`;
+}
+
 // The Spotify device the game last played on successfully: tried first when no device is listed.
 const LAST_DEVICE_KEY = 'cadence.lastDevice';
 
@@ -192,6 +205,7 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   // Resume could not wake the Spotify app (it went to sleep while paused).
   const [resumeProblem, setResumeProblem] = useState(false);
+  const [resumeReason, setResumeReason] = useState<string | null>(null);
   const allowSilentRef = useRef(false);
   const lastStartRef = useRef<{ track: TrackItem; diff: Difficulty; queue?: TrackItem[] } | null>(null);
   const [hud, setHud] = useState<HudSnapshot>({
@@ -854,15 +868,7 @@ export default function App() {
             playErrorCode = playData.code;
           }
           if (!playRes.ok) {
-            let said = '';
-            try {
-              const parsed = JSON.parse(playData.error || '{}') as { error?: { message?: string; reason?: string } };
-              said = parsed.error?.message || parsed.error?.reason || '';
-            } catch {
-              said = typeof playData.error === 'string' ? playData.error.slice(0, 120) : '';
-            }
-            const seen = playData.devicesSeen && playData.devicesSeen.length > 0 ? playData.devicesSeen.join(', ') : 'no devices';
-            reasonText = `Spotify said: ${said || playData.code || 'it could not start playback'}. Devices it can see: ${seen}.`;
+            reasonText = explainPlayFailure(playData);
           }
         } catch {
           // Network failure handled by fallback
@@ -1203,27 +1209,36 @@ export default function App() {
       const browserId = spotifySdk.getDeviceId();
       const targetExternalId =
         selectedDeviceId !== 'auto' && selectedDeviceId !== browserId ? selectedDeviceId : undefined;
-      let ok = false;
-      try {
-        const res = await fetch('/api/spotify/play', {
-          method: 'PUT',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            trackUri: selectedTrack.uri,
-            positionMs: pos,
-            deviceId: targetExternalId,
-            browserDeviceId: browserId || undefined,
-            preferExternal: true,
-          }),
-        });
-        ok = res.ok;
-      } catch {
-        ok = false;
-      }
-      if (!ok) {
-        // The Spotify app went to sleep while paused (common on iPhone). Stay paused instead of
-        // running silent tiles, and tell the player what to do.
+      const playedOn =
+        liveSyncRef.current.deviceId && liveSyncRef.current.deviceId !== browserId ? liveSyncRef.current.deviceId : undefined;
+      const sendPlay = async (deviceId?: string) => {
+        try {
+          const res = await fetch('/api/spotify/play', {
+            method: 'PUT',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              trackUri: selectedTrack.uri,
+              positionMs: pos,
+              deviceId,
+              browserDeviceId: browserId || undefined,
+              preferExternal: true,
+            }),
+          });
+          if (res.ok) return { ok: true as const };
+          const data = (await res.json().catch(() => ({}))) as { code?: string; error?: string; devicesSeen?: string[] };
+          return { ok: false as const, data };
+        } catch {
+          return { ok: false as const, data: {} as { code?: string; error?: string; devicesSeen?: string[] } };
+        }
+      };
+      // Ask the exact device that was playing first (it does not depend on Spotify's device list), then any device.
+      const firstChoice = targetExternalId ?? playedOn;
+      let result = await sendPlay(firstChoice);
+      if (!result.ok && firstChoice) result = await sendPlay(undefined);
+      if (!result.ok) {
+        // Stay paused instead of running silent tiles, and say what Spotify actually answered.
+        setResumeReason(explainPlayFailure(result.data));
         setResumeProblem(true);
         return;
       }
@@ -1236,6 +1251,7 @@ export default function App() {
       audioEngine.resumeSilentClock();
     }
     setResumeProblem(false);
+    setResumeReason(null);
     setGameState('PLAYING');
   }, [gameState, selectedDeviceId, selectedTrack]);
 
@@ -2611,10 +2627,15 @@ export default function App() {
 
                 {resumeProblem && (
                   <div className="mt-4 rounded-lg border border-amber-400/40 bg-amber-400/10 p-3.5 text-xs text-[#f4f2ed]/85">
-                    <p className="font-semibold text-amber-300">Spotify went to sleep while paused</p>
+                    <p className="font-semibold text-amber-300">Spotify did not answer</p>
                     <p className="mt-1 leading-relaxed">
                       Open the Spotify app, play any song for a second, come back, and tap Resume again.
                     </p>
+                    {resumeReason && (
+                      <p className="mt-2 break-words rounded-md bg-black/30 p-2 font-mono text-[11px] leading-relaxed text-[#f4f2ed]/65">
+                        {resumeReason}
+                      </p>
+                    )}
                     <div className="mt-2.5 flex flex-wrap gap-2">
                       <a
                         href="spotify://"
