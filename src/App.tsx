@@ -1871,7 +1871,7 @@ export default function App() {
 
           {/* Right Track Deck (Spotify Library) */}
           <section className="relative z-10 flex w-full flex-1 flex-col border-t border-white/10 bg-[#0d1017]/90 p-5 sm:p-8 lg:h-full lg:min-h-0 lg:border-t-0 lg:border-l">
-            {/* Account, device picker and now-playing bar: folded into Settings on phones once connected */}
+            {/* Account row: folded into Settings on phones once connected (the Now Playing bar below stays visible) */}
             <div className={`${connected && !showSettings ? 'hidden' : 'block'} lg:block`}>
             {/* Spotify Connection Header */}
             <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
@@ -1975,6 +1975,8 @@ export default function App() {
                 </div>
               )}
 
+            </div>
+
             {/* Live Currently Playing Sync Bar */}
             {connected && (
               <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-white/12 bg-[#131722] px-3.5 py-2.5">
@@ -2043,8 +2045,6 @@ export default function App() {
                 )}
               </div>
             )}
-
-            </div>
 
             {/* Deck Navigation Tabs (Spotify-only) */}
             {connected && (
