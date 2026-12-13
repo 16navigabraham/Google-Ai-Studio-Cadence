@@ -54,6 +54,77 @@ html::-webkit-scrollbar-thumb:hover,
   background: rgba(29, 185, 84, 0.72);
 }
 
+@keyframes cadence-eq-bounce {
+  0%,
+  100% {
+    transform: scaleY(0.42);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes cadence-sheen {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+  }
+  45%,
+  100% {
+    transform: translateX(260%) skewX(-22deg);
+  }
+}
+
+@keyframes cadence-vinyl-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes cadence-float-slow {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+.cadence-eq-bar {
+  animation: cadence-eq-bounce 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.cadence-cta-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.cadence-cta-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 44%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.34) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  pointer-events: none;
+  animation: cadence-sheen 3.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.cadence-spin-slow {
+  animation: cadence-vinyl-spin 11s linear infinite;
+}
+
+.cadence-float {
+  animation: cadence-float-slow 3.4s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

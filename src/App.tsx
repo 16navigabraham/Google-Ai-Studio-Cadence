@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Check,
   ChevronLeft,
@@ -15,12 +16,12 @@ import {
   Search,
   SkipForward,
   SlidersHorizontal,
-  Speaker,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { CadenceLogo } from './components/CadenceLogo';
+import { HomeStageArt } from './components/HomeStageArt';
 import { RhythmCanvas } from './components/RhythmCanvas';
 import { SpotifyConnectButton } from './components/SpotifyConnectButton';
 import { audioEngine } from './lib/audioEngine';
@@ -44,6 +45,7 @@ import type {
   RunStats,
   SpotifyDevice,
   SpotifyUser,
+  TileStyle,
   TrackItem,
 } from './types/game';
 
@@ -76,6 +78,44 @@ function writeSaved(key: string, value: unknown): void {
 const SPEED_CHOICES = [0.75, 1, 1.25, 1.5, 2] as const;
 type SpeedChoice = (typeof SPEED_CHOICES)[number];
 const FLOW_CHOICES: PlaylistFlowMode[] = ['auto_countdown', 'auto_instant', 'pause_manual'];
+const TILE_STYLE_CHOICES: TileStyle[] = ['arcade', 'crystal', 'comic'];
+
+function AnimatedScore({ value }: { value: number }) {
+  const [display, setDisplay] = useState(0);
+  useEffect(() => {
+    let rafId = 0;
+    const start = performance.now();
+    const duration = 680;
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setDisplay(Math.round(value * eased));
+      if (t < 1) rafId = window.requestAnimationFrame(step);
+    };
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [value]);
+  return <>{display.toLocaleString()}</>;
+}
+
+function LiveEqBars({ active = true }: { active?: boolean }) {
+  return (
+    <span className="inline-flex h-3.5 items-end gap-[2px]" aria-hidden="true">
+      {[0, 140, 280].map((delay, idx) => (
+        <span
+          key={idx}
+          className={`w-[2.5px] rounded-sm bg-[#1DB954] ${active ? 'cadence-eq-bar' : ''}`}
+          style={{
+            height: idx === 1 ? '100%' : idx === 0 ? '70%' : '82%',
+            transformOrigin: 'bottom',
+            animationDelay: `${delay}ms`,
+            opacity: active ? 1 : 0.45,
+          }}
+        />
+      ))}
+    </span>
+  );
+}
 
 // What Spotify answered when it refused to play, in one short line.
 function explainPlayFailure(data: { code?: string; error?: string; devicesSeen?: string[] }): string {
@@ -178,10 +218,14 @@ export default function App() {
   const [playlistFlowMode, setPlaylistFlowMode] = useState<PlaylistFlowMode>(() =>
     readSaved<PlaylistFlowMode>('cadence.flow', 'auto_countdown', (v): v is PlaylistFlowMode => FLOW_CHOICES.includes(v as PlaylistFlowMode)),
   );
+  const [tileStyle, setTileStyle] = useState<TileStyle>(() =>
+    readSaved<TileStyle>('cadence.tileStyle', 'arcade', (v): v is TileStyle => TILE_STYLE_CHOICES.includes(v as TileStyle)),
+  );
   useEffect(() => writeSaved('cadence.difficulty', difficulty), [difficulty]);
   useEffect(() => writeSaved('cadence.speed', speedScale), [speedScale]);
   useEffect(() => writeSaved('cadence.offset', offsetMs), [offsetMs]);
   useEffect(() => writeSaved('cadence.flow', playlistFlowMode), [playlistFlowMode]);
+  useEffect(() => writeSaved('cadence.tileStyle', tileStyle), [tileStyle]);
   const [autoNextCountdown, setAutoNextCountdown] = useState<number | null>(null);
   const [pendingSpotifyNextTrack, setPendingSpotifyNextTrack] = useState<TrackItem | null>(null);
   const [advancingNext, setAdvancingNext] = useState(false);
@@ -1552,35 +1596,53 @@ export default function App() {
     >
       {/* TITLE & TRACK DECK SCREEN */}
       {gameState === 'TITLE' && (
-        <div className="relative flex min-h-dvh w-full flex-col lg:h-full lg:flex-row">
-          {/* Atmospheric stage backdrop */}
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.28 }}
+          className="relative flex min-h-dvh w-full flex-col lg:h-full lg:flex-row"
+        >
+          {/* Atmospheric stage backdrop + animated floating tile silhouettes & sparkles */}
           <img
             src={STAGE_BACKDROP}
             alt="Acoustic studio stage backdrop"
             referrerPolicy="no-referrer"
-            className="pointer-events-none fixed inset-0 h-full w-full object-cover opacity-55 lg:absolute"
+            className="pointer-events-none fixed inset-0 h-full w-full object-cover opacity-50 lg:absolute"
           />
           <div
             aria-hidden="true"
             className="pointer-events-none fixed inset-0 bg-gradient-to-r from-[#0b0d12] via-[#0b0d12]/88 to-[#0b0d12]/78 lg:absolute"
           />
+          <HomeStageArt bpm={selectedBpm} variant="home" />
 
           {/* Left Hero Lockup & Active Track Launcher */}
           <section className="cadence-scroll relative z-10 flex w-full shrink-0 flex-col justify-between gap-6 p-5 sm:p-8 lg:h-full lg:w-[46%] lg:overflow-y-auto lg:p-10 xl:p-12">
-            <div className="flex items-center justify-between gap-4">
+            <motion.div
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+              className="flex items-center justify-between gap-4"
+            >
               <CadenceLogo />
-              <button
+              <motion.button
                 type="button"
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.94 }}
                 onClick={toggleMute}
                 aria-label={muted ? 'Unmute game sounds' : 'Mute game sounds'}
                 title={muted ? 'Unmute game sounds' : 'Mute game sounds (the Spotify app volume is separate)'}
                 className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-white/15 bg-[#131722]/90 text-[#f4f2ed]/80 hover:text-white hover:border-white/30 transition-colors cursor-pointer"
               >
                 {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-              </button>
-            </div>
+              </motion.button>
+            </motion.div>
 
-            <div className="my-auto py-6 flex flex-col gap-6 max-w-xl">
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4, delay: 0.05, ease: [0.16, 1, 0.3, 1] }}
+              className="my-auto py-6 flex flex-col gap-6 max-w-xl"
+            >
               <div>
                 <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#f4f2ed] text-balance">
                   Play tiles synced to your Spotify music.
@@ -1591,84 +1653,106 @@ export default function App() {
               </div>
 
               {/* Selected Spotify Track Focal Card */}
-              {connected && selectedTrack ? (
-                <div className="flex items-center gap-4 rounded-xl border border-white/12 bg-[#131722]/90 p-4">
-                  <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-lg bg-[#1c2231]">
-                    <img
-                      src={selectedTrack.albumArt || VINYL_FALLBACK}
-                      alt={`${selectedTrack.name} album art`}
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        e.currentTarget.src = VINYL_FALLBACK;
-                      }}
-                      className="h-full w-full object-cover"
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-[#1DB954]">
-                        {spotifyUser?.product === 'free'
-                          ? selectedTrack.previewUrl
-                            ? 'Spotify 30s Preview'
-                            : 'Spotify Live Sync Track'
-                          : sdkReady
-                            ? 'Spotify Web Player Ready'
-                            : 'Spotify Connect Ready'}
-                      </span>
-                      <a
-                        href={`https://open.spotify.com/track/${encodeURIComponent(selectedTrack.id)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="hidden lg:inline-flex items-center gap-1 text-[11px] font-medium text-[#f4f2ed]/65 hover:text-[#1DB954] transition-colors whitespace-nowrap shrink-0"
-                      >
-                        <span>Open in Spotify</span>
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    </div>
-                    <div className="mt-0.5 truncate font-display text-lg font-bold text-[#f4f2ed]">
-                      {selectedTrack.name}
-                    </div>
-                    <div className="truncate text-sm text-[#f4f2ed]/70">{selectedTrack.artist}</div>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-2 font-mono text-xs text-[#f4f2ed]/55 tabular-nums">
-                      <span>{selectedBpm} BPM</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{formatMs(selectedTrack.durationMs)}</span>
-                      {selectedBest && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="text-amber-400">
-                            Best {selectedBest.score.toLocaleString()} ({selectedBest.rank})
+              <AnimatePresence mode="wait">
+                {connected && selectedTrack ? (
+                  <motion.div
+                    key={selectedTrack.id}
+                    initial={{ opacity: 0, y: 10, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -6, scale: 0.985 }}
+                    transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                    className="group flex items-center gap-4 rounded-xl border border-white/14 bg-[#131722]/92 p-4 shadow-[0_12px_32px_rgba(0,0,0,0.35)] transition-colors hover:border-[#1DB954]/45"
+                  >
+                    <motion.div
+                      whileHover={{ rotate: -3, scale: 1.04 }}
+                      transition={{ type: 'spring', stiffness: 360, damping: 22 }}
+                      className="relative h-20 w-20 shrink-0 overflow-hidden rounded-lg bg-[#1c2231] ring-1 ring-white/10"
+                    >
+                      <img
+                        src={selectedTrack.albumArt || VINYL_FALLBACK}
+                        alt={`${selectedTrack.name} album art`}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          e.currentTarget.src = VINYL_FALLBACK;
+                        }}
+                        className="h-full w-full object-cover"
+                      />
+                    </motion.div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-2 text-xs font-medium text-[#1DB954]">
+                          <LiveEqBars active={Boolean(currentlyPlaying?.isPlaying)} />
+                          <span>
+                            {spotifyUser?.product === 'free'
+                              ? selectedTrack.previewUrl
+                                ? 'Spotify 30s Preview'
+                                : 'Spotify Live Sync Track'
+                              : sdkReady
+                                ? 'Spotify Web Player Ready'
+                                : 'Spotify Connect Ready'}
                           </span>
-                        </>
-                      )}
+                        </span>
+                        <a
+                          href={`https://open.spotify.com/track/${encodeURIComponent(selectedTrack.id)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="hidden lg:inline-flex items-center gap-1 text-[11px] font-medium text-[#f4f2ed]/65 hover:text-[#1DB954] transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <span>Open in Spotify</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
+                      <div className="mt-0.5 truncate font-display text-lg font-bold text-[#f4f2ed]">
+                        {selectedTrack.name}
+                      </div>
+                      <div className="truncate text-sm text-[#f4f2ed]/70">{selectedTrack.artist}</div>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2 font-mono text-xs text-[#f4f2ed]/55 tabular-nums">
+                        <span>{selectedBpm} BPM</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{formatMs(selectedTrack.durationMs)}</span>
+                        {selectedBest && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-amber-400">
+                              Best {selectedBest.score.toLocaleString()} ({selectedBest.rank})
+                            </span>
+                          </>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex items-center gap-4 rounded-xl border border-white/12 bg-[#131722]/90 p-4">
-                  <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-lg bg-[#1c2231]">
-                    <img
-                      src={VINYL_FALLBACK}
-                      alt="Spotify vinyl emblem"
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover"
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-medium text-[#1DB954]">
-                      {connected ? 'Spotify Connected' : 'Spotify Session'}
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="empty-deck-card"
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.25 }}
+                    className="flex items-center gap-4 rounded-xl border border-white/12 bg-[#131722]/90 p-4"
+                  >
+                    <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-full bg-[#1c2231] ring-2 ring-[#1DB954]/30 cadence-spin-slow">
+                      <img
+                        src={VINYL_FALLBACK}
+                        alt="Spotify vinyl emblem"
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover"
+                      />
                     </div>
-                    <div className="mt-0.5 font-display text-lg font-bold text-[#f4f2ed]">
-                      {connected ? 'Pick a Spotify song to play' : 'Connect your Spotify account'}
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-medium text-[#1DB954]">
+                        {connected ? 'Spotify Connected' : 'Spotify Session'}
+                      </div>
+                      <div className="mt-0.5 font-display text-lg font-bold text-[#f4f2ed]">
+                        {connected ? 'Pick a Spotify song to play' : 'Connect your Spotify account'}
+                      </div>
+                      <p className="mt-1 text-xs text-[#f4f2ed]/65 leading-relaxed">
+                        {connected
+                          ? 'Choose a song from the Spotify deck on the right, search any track, or press Play in Spotify to Sync Live.'
+                          : 'Sign in with Spotify to load your library, search any song, and sync tiles live with what you are listening to.'}
+                      </p>
                     </div>
-                    <p className="mt-1 text-xs text-[#f4f2ed]/65 leading-relaxed">
-                      {connected
-                        ? 'Choose a song from the Spotify deck on the right, search any track, or press Play in Spotify to Sync Live.'
-                        : 'Sign in with Spotify to load your library, search any song, and sync tiles live with what you are listening to.'}
-                    </p>
-                  </div>
-                </div>
-              )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               <button
                 type="button"
@@ -1773,6 +1857,36 @@ export default function App() {
                 </div>
               </div>
 
+              {/* Tile Shape & Body Style Selector */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-[#f4f2ed]/65 font-medium">Tile shape</span>
+                <div className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#131722] p-1">
+                  {(
+                    [
+                      ['arcade', 'Arcade'],
+                      ['crystal', 'Crystal'],
+                      ['comic', 'Comic'],
+                    ] as const
+                  ).map(([styleId, label]) => (
+                    <button
+                      key={styleId}
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playUiTick();
+                        setTileStyle(styleId);
+                      }}
+                      className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                        tileStyle === styleId
+                          ? 'bg-[#f4f2ed] text-[#0b0d12] scale-[1.02]'
+                          : 'text-[#f4f2ed]/70 hover:text-[#f4f2ed]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* After Track / Playlist Continuation Control */}
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-[#f4f2ed]/65 font-medium">When song finishes</span>
@@ -1817,37 +1931,44 @@ export default function App() {
                       }}
                       onShowSetup={() => setShowSetupModal(true)}
                     />
-                    <button
+                    <motion.button
                       type="button"
+                      whileHover={{ y: -1 }}
+                      whileTap={{ scale: 0.97 }}
                       onClick={() => setShowSetupModal(true)}
                       className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium rounded-lg border border-white/15 bg-[#131722] text-[#f4f2ed]/80 hover:text-white hover:border-white/30 whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <HelpCircle className="h-3.5 w-3.5" />
                       <span>Callback &amp; Setup</span>
-                    </button>
+                    </motion.button>
                   </>
                 ) : selectedTrack ? (
                   <>
-                    <button
+                    <motion.button
                       type="button"
+                      whileHover={{ scale: 1.03, y: -1 }}
+                      whileTap={{ scale: 0.96 }}
+                      transition={{ type: 'spring', stiffness: 420, damping: 24 }}
                       onClick={() => void startTrack(selectedTrack, difficulty, visibleTracks)}
-                      className="inline-flex w-full sm:w-auto items-center justify-center gap-2.5 px-7 py-3.5 rounded-lg bg-[#1DB954] text-[#07110a] font-display text-base font-bold hover:bg-[#1ed760] active:scale-[0.98] transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1DB954]"
+                      className="cadence-cta-sheen inline-flex w-full sm:w-auto items-center justify-center gap-2.5 px-7 py-3.5 rounded-lg bg-[#1DB954] text-[#07110a] font-display text-base font-bold hover:bg-[#1ed760] shadow-[0_8px_24px_rgba(29,185,84,0.28)] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1DB954]"
                     >
                       <Play className="h-4 w-4 fill-current" />
                       <span>Start Track</span>
-                    </button>
+                    </motion.button>
                     <span className="hidden font-mono text-xs text-[#f4f2ed]/45 lg:inline">Enter to start</span>
                   </>
                 ) : currentlyPlaying?.active && currentlyPlaying.track ? (
-                  <button
+                  <motion.button
                     type="button"
+                    whileHover={{ scale: 1.03, y: -1 }}
+                    whileTap={{ scale: 0.96 }}
                     disabled={syncingLive}
                     onClick={() => void startLiveSyncedTrack(currentlyPlaying, difficulty)}
-                    className="inline-flex w-full sm:w-auto items-center justify-center gap-2.5 px-7 py-3.5 rounded-lg bg-[#1DB954] text-[#07110a] font-display text-base font-bold hover:bg-[#1ed760] active:scale-[0.98] transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                    className="cadence-cta-sheen inline-flex w-full sm:w-auto items-center justify-center gap-2.5 px-7 py-3.5 rounded-lg bg-[#1DB954] text-[#07110a] font-display text-base font-bold hover:bg-[#1ed760] shadow-[0_8px_24px_rgba(29,185,84,0.28)] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                   >
                     <Radio className="h-4 w-4" />
                     <span>{syncingLive ? 'Syncing...' : 'Sync & Play Now Playing'}</span>
-                  </button>
+                  </motion.button>
                 ) : (
                   <button
                     type="button"
@@ -1859,7 +1980,7 @@ export default function App() {
                   </button>
                 )}
               </div>
-            </div>
+            </motion.div>
 
             {/* Single Flat Control-Hint Line */}
             <p className="hidden font-mono text-xs text-[#f4f2ed]/55 lg:block">
@@ -1994,7 +2115,11 @@ export default function App() {
                       />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#1DB954]">
-                          <Radio className="h-3.5 w-3.5 shrink-0" />
+                          {currentlyPlaying.isPlaying ? (
+                            <LiveEqBars active />
+                          ) : (
+                            <Radio className="h-3.5 w-3.5 shrink-0" />
+                          )}
                           <span className="truncate">
                             {currentlyPlaying.isPlaying ? 'Playing on ' : 'Paused on '}
                             {currentlyPlaying.deviceName || 'Spotify'}
@@ -2014,15 +2139,17 @@ export default function App() {
                       >
                         <RefreshCw className="h-3.5 w-3.5" />
                       </button>
-                      <button
+                      <motion.button
                         type="button"
+                        whileHover={{ scale: 1.03 }}
+                        whileTap={{ scale: 0.96 }}
                         disabled={syncingLive}
                         onClick={() => void startLiveSyncedTrack(currentlyPlaying, difficulty)}
                         className="inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-bold rounded-md bg-[#1DB954] text-[#07110a] hover:bg-[#1ed760] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                       >
                         <Play className="h-3.5 w-3.5 fill-current" />
                         <span>{syncingLive ? 'Syncing...' : 'Sync & Play'}</span>
-                      </button>
+                      </motion.button>
                     </div>
                   </>
                 ) : (
@@ -2046,7 +2173,7 @@ export default function App() {
               </div>
             )}
 
-            {/* Deck Navigation Tabs (Spotify-only) */}
+            {/* Deck Navigation Tabs (Spotify-only) with animated sliding active indicator */}
             {connected && (
               <div className="mt-4 flex flex-wrap items-center gap-1.5">
                 {(
@@ -2057,25 +2184,36 @@ export default function App() {
                     ['playlists', 'Playlists'],
                     ['search', 'Search'],
                   ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => {
-                      setDeckTab(id);
-                      setLibraryError(null);
-                      setPlaylistNote(null);
-                      if (id !== 'playlists') setActivePlaylist(null);
-                    }}
-                    className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      deckTab === id
-                        ? 'bg-[#1DB954] text-[#07110a]'
-                        : 'bg-[#131722] text-[#f4f2ed]/70 hover:text-[#f4f2ed]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
+                ).map(([id, label]) => {
+                  const isActive = deckTab === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playUiTick();
+                        setDeckTab(id);
+                        setLibraryError(null);
+                        setPlaylistNote(null);
+                        if (id !== 'playlists') setActivePlaylist(null);
+                      }}
+                      className={`relative px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        isActive
+                          ? 'text-[#07110a]'
+                          : 'bg-[#131722] text-[#f4f2ed]/70 hover:text-[#f4f2ed]'
+                      }`}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId="deck-tab-active"
+                          transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                          className="absolute inset-0 rounded-md bg-[#1DB954]"
+                        />
+                      )}
+                      <span className="relative z-10">{label}</span>
+                    </button>
+                  );
+                })}
               </div>
             )}
 
@@ -2168,7 +2306,9 @@ export default function App() {
 
               {!connected ? (
                 <div className="flex h-full min-h-[280px] flex-col items-center justify-center rounded-xl border border-white/10 bg-[#131722]/75 p-6 text-center">
-                  <Disc3 className="h-10 w-10 text-[#1DB954]" />
+                  <div className="cadence-float">
+                    <Disc3 className="h-11 w-11 text-[#1DB954] cadence-spin-slow" />
+                  </div>
                   <h2 className="mt-3 font-display text-lg font-bold text-[#f4f2ed]">
                     Your Spotify Library Lives Here
                   </h2>
@@ -2194,8 +2334,9 @@ export default function App() {
                   </div>
                 </div>
               ) : libraryLoading ? (
-                <div className="flex h-48 items-center justify-center text-sm text-[#f4f2ed]/60">
-                  Loading Spotify tracks...
+                <div className="flex h-48 flex-col items-center justify-center gap-3 text-sm text-[#f4f2ed]/60">
+                  <LiveEqBars active />
+                  <span>Loading Spotify tracks...</span>
                 </div>
               ) : deckTab === 'playlists' && !activePlaylist ? (
                 <div className="flex flex-col gap-5">
@@ -2205,9 +2346,17 @@ export default function App() {
                         Recently Played Playlists
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {recentPlaylists.map((pl) => (
-                          <div
+                        {recentPlaylists.map((pl, idx) => (
+                          <motion.div
                             key={`recent-${pl.id}`}
+                            initial={{ opacity: 0, y: 10 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{
+                              duration: 0.22,
+                              delay: Math.min(idx * 0.03, 0.24),
+                              ease: [0.16, 1, 0.3, 1],
+                            }}
+                            whileHover={{ y: -2 }}
                             className="flex items-center gap-2 rounded-lg border border-[#1DB954]/25 bg-[#131722] p-2.5 hover:border-[#1DB954]/60 transition-colors"
                           >
                             <button
@@ -2247,7 +2396,7 @@ export default function App() {
                               )}
                               <span>Play</span>
                             </button>
-                          </div>
+                          </motion.div>
                         ))}
                       </div>
                     </div>
@@ -2265,9 +2414,17 @@ export default function App() {
                           No playlists found on your Spotify account yet.
                         </p>
                       ) : (
-                        playlists.map((pl) => (
-                          <div
+                        playlists.map((pl, idx) => (
+                          <motion.div
                             key={pl.id}
+                            initial={{ opacity: 0, y: 10 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{
+                              duration: 0.22,
+                              delay: Math.min(idx * 0.025, 0.26),
+                              ease: [0.16, 1, 0.3, 1],
+                            }}
+                            whileHover={{ y: -2 }}
                             className="flex items-center gap-2 rounded-lg border border-white/10 bg-[#131722] p-2.5 hover:border-white/25 transition-colors"
                           >
                             <button
@@ -2307,7 +2464,7 @@ export default function App() {
                               )}
                               <span>Play</span>
                             </button>
-                          </div>
+                          </motion.div>
                         ))
                       )}
                     </div>
@@ -2328,12 +2485,20 @@ export default function App() {
                       const bpm = resolveEffectiveBpm(track);
                       const showTrackNumber = deckTab === 'playlists' && Boolean(activePlaylist);
                       return (
-                        <div
+                        <motion.div
                           key={track.id}
+                          initial={{ opacity: 0, x: 10 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          transition={{
+                            duration: 0.2,
+                            delay: Math.min(idx * 0.02, 0.22),
+                            ease: [0.16, 1, 0.3, 1],
+                          }}
+                          whileHover={{ x: 2 }}
                           className={`flex min-h-[60px] w-full items-center gap-2.5 rounded-lg border px-3 py-2 transition-colors ${
                             isSelected
-                              ? 'border-[#1DB954] bg-[#1DB954]/12'
-                              : 'border-white/8 bg-[#131722]/75 hover:border-white/20'
+                              ? 'border-[#1DB954] bg-[#1DB954]/14 shadow-[0_0_20px_rgba(29,185,84,0.12)]'
+                              : 'border-white/8 bg-[#131722]/75 hover:border-white/22'
                           }`}
                         >
                           <button
@@ -2376,16 +2541,18 @@ export default function App() {
                               </div>
                             </div>
                           </button>
-                          <button
+                          <motion.button
                             type="button"
+                            whileHover={{ scale: 1.05 }}
+                            whileTap={{ scale: 0.93 }}
                             onClick={() => void startTrack(track, difficulty, visibleTracks)}
                             aria-label={`Play ${track.name}`}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#1DB954] px-3 text-xs font-bold text-[#07110a] hover:bg-[#1ed760] active:scale-95 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#1DB954] px-3 text-xs font-bold text-[#07110a] hover:bg-[#1ed760] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                           >
                             <Play className="h-3.5 w-3.5 fill-current" />
                             <span>Play</span>
-                          </button>
-                        </div>
+                          </motion.button>
+                        </motion.div>
                       );
                     })
                   )}
@@ -2393,7 +2560,7 @@ export default function App() {
               )}
             </div>
           </section>
-        </div>
+        </motion.div>
       )}
 
       {/* ACTIVE GAMEPLAY & PAUSE STAGE */}
@@ -2417,6 +2584,7 @@ export default function App() {
             speedScale={speedScale}
             hitFxEnabled={hitFxForSpotify}
             tapTiles={tapTilesActive}
+            tileStyle={tileStyle}
             totalMs={activeTotalMs}
             paused={gameState === 'PAUSED'}
             offsetMs={offsetMs}
@@ -2474,7 +2642,15 @@ export default function App() {
                   <div className="mt-1 hidden sm:flex items-center justify-end gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-[#f4f2ed]/75">
                     <span>{hud.accuracy.toFixed(1)}%</span>
                     <span aria-hidden="true">·</span>
-                    <span className="text-amber-400">{hud.combo}x</span>
+                    <motion.span
+                      key={hud.combo}
+                      initial={hud.combo > 0 ? { scale: 1.28 } : false}
+                      animate={{ scale: 1 }}
+                      transition={{ duration: 0.16 }}
+                      className="inline-block text-amber-400 font-bold"
+                    >
+                      {hud.combo}x
+                    </motion.span>
                   </div>
                   <div className="mt-1.5 hidden sm:flex items-center justify-end gap-2 text-[10px] sm:text-[11px]">
                     <span className="text-[#f4f2ed]/65">
@@ -2482,7 +2658,7 @@ export default function App() {
                     </span>
                     <div className="hidden sm:block h-1.5 w-20 overflow-hidden rounded-sm bg-white/12">
                       <div
-                        className={`h-full w-full origin-left ${
+                        className={`h-full w-full origin-left transition-transform duration-150 ${
                           hud.groove >= 45 ? 'bg-[#1DB954]' : 'bg-rose-500'
                         }`}
                         style={{ transform: `scaleX(${hud.groove / 100})` }}
@@ -2531,17 +2707,69 @@ export default function App() {
           </div>
 
           {/* Pause Modal */}
-          {gameState === 'PAUSED' && (
-            <div className="cadence-scroll absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-black/75 p-4">
-              <div className="cadence-scroll my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-xl border border-white/15 bg-[#131722] p-6">
-                <h2 className="font-display text-2xl font-bold text-[#f4f2ed]">Paused</h2>
-                <p className="mt-1 text-sm text-[#f4f2ed]/65 truncate">
-                  {selectedTrack.name} · {selectedTrack.artist}
-                </p>
+          <AnimatePresence>
+            {gameState === 'PAUSED' && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18 }}
+                className="cadence-scroll absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-black/75 p-4"
+              >
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.92, y: 14 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.95, y: 8 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+                  className="cadence-scroll my-auto w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-xl border border-white/15 bg-[#131722] p-6 shadow-2xl"
+                >
+                  <div className="flex items-center gap-3">
+                    <img
+                      src={selectedTrack.albumArt || VINYL_FALLBACK}
+                      alt={selectedTrack.name}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        e.currentTarget.src = VINYL_FALLBACK;
+                      }}
+                      className="h-11 w-11 shrink-0 rounded-lg object-cover border border-white/12 bg-[#1c2231]"
+                    />
+                    <div className="min-w-0">
+                      <h2 className="font-display text-2xl font-bold text-[#f4f2ed] leading-tight">Paused</h2>
+                      <p className="text-xs text-[#f4f2ed]/65 truncate">
+                        {selectedTrack.name} · {selectedTrack.artist}
+                      </p>
+                    </div>
+                  </div>
 
-                <div className="mt-5 space-y-2.5">
-                  <div className="flex items-center justify-between rounded-lg border border-white/10 bg-[#0b0d12] px-3.5 py-2.5 text-xs">
-                    <span className="text-[#f4f2ed]/75">Tile Speed</span>
+                  <div className="mt-5 space-y-2.5">
+                    <div className="flex items-center justify-between rounded-lg border border-white/10 bg-[#0b0d12] px-3.5 py-2.5 text-xs">
+                      <span className="text-[#f4f2ed]/75">Tile Shape</span>
+                      <div className="inline-flex items-center gap-1">
+                        {(
+                          [
+                            ['arcade', 'Arcade'],
+                            ['crystal', 'Crystal'],
+                            ['comic', 'Comic'],
+                          ] as const
+                        ).map(([styleId, label]) => (
+                          <button
+                            key={styleId}
+                            type="button"
+                            onClick={() => setTileStyle(styleId)}
+                            className={`px-2 py-1 rounded text-[11px] font-semibold cursor-pointer transition-colors ${
+                              tileStyle === styleId
+                                ? 'bg-[#f4f2ed] text-[#0b0d12]'
+                                : 'bg-[#131722] text-[#f4f2ed]/70 hover:text-white'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between rounded-lg border border-white/10 bg-[#0b0d12] px-3.5 py-2.5 text-xs">
+                      <span className="text-[#f4f2ed]/75">Tile Speed</span>
                     <div className="inline-flex items-center gap-1 font-mono">
                       {([0.75, 1, 1.25, 1.5, 2] as const).map((scale) => (
                         <button
@@ -2654,48 +2882,65 @@ export default function App() {
                   </div>
                 )}
 
-                <div className="mt-6 flex flex-col gap-2.5">
-                  <button
-                    type="button"
-                    onClick={resumeGame}
-                    className="w-full py-3 rounded-lg bg-[#1DB954] text-[#07110a] font-display text-sm font-bold hover:bg-[#1ed760] cursor-pointer"
-                  >
-                    Resume
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void startTrack(selectedTrack, difficulty)}
-                    className="w-full py-2.5 rounded-lg border border-white/15 bg-[#0b0d12] text-sm font-semibold text-[#f4f2ed] hover:border-white/30 cursor-pointer"
-                  >
-                    Restart Track
-                  </button>
-                  <button
-                    type="button"
-                    onClick={returnToTitle}
-                    className="w-full py-2.5 rounded-lg text-sm font-medium text-[#f4f2ed]/70 hover:text-white cursor-pointer"
-                  >
-                    Change Track
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
+                  <div className="mt-6 flex flex-col gap-2.5">
+                    <motion.button
+                      type="button"
+                      whileHover={{ scale: 1.02 }}
+                      whileTap={{ scale: 0.97 }}
+                      onClick={resumeGame}
+                      className="w-full py-3 rounded-lg bg-[#1DB954] text-[#07110a] font-display text-sm font-bold hover:bg-[#1ed760] cursor-pointer"
+                    >
+                      Resume
+                    </motion.button>
+                    <button
+                      type="button"
+                      onClick={() => void startTrack(selectedTrack, difficulty)}
+                      className="w-full py-2.5 rounded-lg border border-white/15 bg-[#0b0d12] text-sm font-semibold text-[#f4f2ed] hover:border-white/30 cursor-pointer"
+                    >
+                      Restart Track
+                    </button>
+                    <button
+                      type="button"
+                      onClick={returnToTitle}
+                      className="w-full py-2.5 rounded-lg text-sm font-medium text-[#f4f2ed]/70 hover:text-white cursor-pointer"
+                    >
+                      Change Track
+                    </button>
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       )}
 
       {/* RESULTS / SUMMARY MODAL */}
       {gameState === 'RESULTS' && runStats && (
-        <div className="cadence-scroll relative flex min-h-dvh w-full items-center justify-center overflow-y-auto bg-[#0b0d12] p-4 sm:p-6 lg:h-full">
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.25 }}
+          className="cadence-scroll relative flex min-h-dvh w-full items-center justify-center overflow-y-auto bg-[#0b0d12] p-4 sm:p-6 lg:h-full"
+        >
           <img
             src={STAGE_BACKDROP}
             alt="Stage backdrop"
             referrerPolicy="no-referrer"
             className="pointer-events-none fixed inset-0 h-full w-full object-cover opacity-30 lg:absolute"
           />
-          <div className="cadence-scroll relative z-10 my-auto w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-xl border border-white/15 bg-[#131722] p-5 sm:p-8">
+          <HomeStageArt bpm={activeBpm} variant="results" />
+          <motion.div
+            initial={{ opacity: 0, y: 24, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ type: 'spring', stiffness: 320, damping: 26 }}
+            className="cadence-scroll relative z-10 my-auto w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-xl border border-white/15 bg-[#131722]/96 p-5 sm:p-8 shadow-2xl"
+          >
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-center gap-4 min-w-0">
-                <img
+                <motion.img
+                  initial={{ scale: 0.85, rotate: -6 }}
+                  animate={{ scale: 1, rotate: 0 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 22 }}
                   src={runStats.albumArt}
                   alt={runStats.trackName}
                   referrerPolicy="no-referrer"
@@ -2718,49 +2963,67 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-[#0b0d12] font-display text-4xl font-extrabold text-[#1DB954]">
+              <motion.div
+                initial={{ scale: 2.1, rotate: -18, opacity: 0 }}
+                animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 18, delay: 0.14 }}
+                className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-[#1DB954]/45 bg-[#0b0d12] font-display text-4xl font-extrabold text-[#1DB954] shadow-[0_0_24px_rgba(29,185,84,0.22)]"
+              >
                 {runStats.rank}
-              </div>
+              </motion.div>
             </div>
 
             <div className="mt-6 grid grid-cols-3 gap-3 border-y border-white/10 py-5 font-mono tabular-nums">
-              <div>
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.12 }}
+              >
                 <div className="text-xs text-[#f4f2ed]/55">Score</div>
                 <div className="mt-1 font-display text-2xl font-bold text-[#f4f2ed]">
-                  {runStats.score.toLocaleString()}
+                  <AnimatedScore value={runStats.score} />
                 </div>
-              </div>
-              <div>
+              </motion.div>
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.18 }}
+              >
                 <div className="text-xs text-[#f4f2ed]/55">Accuracy</div>
                 <div className="mt-1 font-display text-2xl font-bold text-[#f4f2ed]">
                   {runStats.accuracy.toFixed(1)}%
                 </div>
-              </div>
-              <div>
+              </motion.div>
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.24 }}
+              >
                 <div className="text-xs text-[#f4f2ed]/55">Max Combo</div>
                 <div className="mt-1 font-display text-2xl font-bold text-amber-400">
                   {runStats.maxCombo}x
                 </div>
-              </div>
+              </motion.div>
             </div>
 
             <div className="mt-5 grid grid-cols-4 gap-2 text-center font-mono text-xs tabular-nums">
-              <div className="rounded-lg bg-[#0b0d12] py-2.5 px-2">
-                <div className="text-[#1DB954] font-semibold">PERFECT</div>
-                <div className="mt-1 text-base font-bold text-[#f4f2ed]">{runStats.perfect}</div>
-              </div>
-              <div className="rounded-lg bg-[#0b0d12] py-2.5 px-2">
-                <div className="text-amber-400 font-semibold">GREAT</div>
-                <div className="mt-1 text-base font-bold text-[#f4f2ed]">{runStats.great}</div>
-              </div>
-              <div className="rounded-lg bg-[#0b0d12] py-2.5 px-2">
-                <div className="text-slate-400 font-semibold">GOOD</div>
-                <div className="mt-1 text-base font-bold text-[#f4f2ed]">{runStats.good}</div>
-              </div>
-              <div className="rounded-lg bg-[#0b0d12] py-2.5 px-2">
-                <div className="text-rose-400 font-semibold">MISS</div>
-                <div className="mt-1 text-base font-bold text-[#f4f2ed]">{runStats.miss}</div>
-              </div>
+              {[
+                { label: 'PERFECT', count: runStats.perfect, color: 'text-[#1DB954]' },
+                { label: 'GREAT', count: runStats.great, color: 'text-amber-400' },
+                { label: 'GOOD', count: runStats.good, color: 'text-slate-400' },
+                { label: 'MISS', count: runStats.miss, color: 'text-rose-400' },
+              ].map((stat, idx) => (
+                <motion.div
+                  key={stat.label}
+                  initial={{ opacity: 0, y: 10, scale: 0.94 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{ delay: 0.22 + idx * 0.05, type: 'spring', stiffness: 360, damping: 24 }}
+                  className="rounded-lg bg-[#0b0d12] py-2.5 px-2"
+                >
+                  <div className={`${stat.color} font-semibold`}>{stat.label}</div>
+                  <div className="mt-1 text-base font-bold text-[#f4f2ed]">{stat.count}</div>
+                </motion.div>
+              ))}
             </div>
 
             {canAdvancePlaylist && (
@@ -2794,6 +3057,16 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+
+                {playlistFlowMode === 'auto_countdown' && autoNextCountdown !== null && (
+                  <div className="h-1 w-full overflow-hidden rounded-full bg-white/10">
+                    <motion.div
+                      className="h-full origin-left bg-[#1DB954]"
+                      animate={{ scaleX: Math.max(0, Math.min(1, autoNextCountdown / 4)) }}
+                      transition={{ duration: 0.9, ease: 'linear' }}
+                    />
+                  </div>
+                )}
 
                 <div className="flex items-center justify-between gap-2 border-t border-white/8 pt-2 text-[11px]">
                   <span className="text-[#f4f2ed]/55">Next track control</span>
@@ -2833,8 +3106,10 @@ export default function App() {
             )}
 
             <div className="mt-5 flex items-center gap-3">
-              <button
+              <motion.button
                 type="button"
+                whileHover={{ y: -1 }}
+                whileTap={{ scale: 0.97 }}
                 onClick={() => {
                   setAutoNextCountdown(null);
                   if (selectedTrack) void startTrack(selectedTrack, difficulty);
@@ -2843,13 +3118,15 @@ export default function App() {
               >
                 <RotateCcw className="h-4 w-4" />
                 <span>Play Again</span>
-              </button>
+              </motion.button>
               {canAdvancePlaylist ? (
-                <button
+                <motion.button
                   type="button"
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.96 }}
                   disabled={advancingNext}
                   onClick={() => void advanceToNextTrack()}
-                  className="flex-1 inline-flex items-center justify-center gap-2 py-3 px-4 rounded-lg bg-[#1DB954] text-[#07110a] font-display text-sm font-bold hover:bg-[#1ed760] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                  className="cadence-cta-sheen flex-1 inline-flex items-center justify-center gap-2 py-3 px-4 rounded-lg bg-[#1DB954] text-[#07110a] font-display text-sm font-bold hover:bg-[#1ed760] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                 >
                   <SkipForward className="h-4 w-4 fill-current" />
                   <span>
@@ -2859,15 +3136,17 @@ export default function App() {
                         ? `Next Track (${autoNextCountdown}s)`
                         : 'Next Track'}
                   </span>
-                </button>
+                </motion.button>
               ) : (
-                <button
+                <motion.button
                   type="button"
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.96 }}
                   onClick={returnToTitle}
-                  className="flex-1 py-3 px-4 rounded-lg bg-[#1DB954] text-[#07110a] font-display text-sm font-bold hover:bg-[#1ed760] whitespace-nowrap shrink-0 cursor-pointer"
+                  className="cadence-cta-sheen flex-1 py-3 px-4 rounded-lg bg-[#1DB954] text-[#07110a] font-display text-sm font-bold hover:bg-[#1ed760] whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Back to Deck
-                </button>
+                </motion.button>
               )}
             </div>
 
@@ -2882,14 +3161,27 @@ export default function App() {
                 </button>
               </div>
             )}
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       )}
 
       {/* SPOTIFY OAUTH SETUP MODAL */}
-      {showSetupModal && (
-        <div className="cadence-scroll fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/80 p-4">
-          <div className="cadence-scroll my-auto w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-xl border border-white/15 bg-[#131722] p-6">
+      <AnimatePresence>
+        {showSetupModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="cadence-scroll fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/80 p-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+              className="cadence-scroll my-auto w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-xl border border-white/15 bg-[#131722] p-6"
+            >
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 className="font-display text-xl font-bold text-[#f4f2ed]">
@@ -2949,22 +3241,36 @@ export default function App() {
               </div>
             </div>
 
-            <div className="mt-6 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowSetupModal(false)}
-                className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#f4f2ed] text-[#0b0d12] hover:bg-white cursor-pointer"
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+              <div className="mt-6 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowSetupModal(false)}
+                  className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#f4f2ed] text-[#0b0d12] hover:bg-white cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      {needSpotifyApp && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 sm:items-center">
-          <div className="w-full max-w-sm rounded-xl border border-white/15 bg-[#131722] p-5">
+      <AnimatePresence>
+        {needSpotifyApp && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 sm:items-center"
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 20, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.96 }}
+              transition={{ type: 'spring', stiffness: 400, damping: 28 }}
+              className="w-full max-w-sm rounded-xl border border-white/15 bg-[#131722] p-5"
+            >
             <h2 className="font-display text-xl font-bold text-[#f4f2ed]">Open the Spotify app first</h2>
             <p className="mt-2 text-sm text-[#f4f2ed]/75">
               No Spotify app is awake on this phone, and the music cannot play inside this page. Open the Spotify
@@ -3016,9 +3322,10 @@ export default function App() {
                 Cancel
               </button>
             </div>
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -1,5 +1,7 @@
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
+export type TileStyle = 'arcade' | 'crystal' | 'comic';
+
 export type GameState = 'TITLE' | 'PLAYING' | 'PAUSED' | 'RESULTS';
 
 export type Judgment = 'PERFECT' | 'GREAT' | 'GOOD' | 'MISS';
